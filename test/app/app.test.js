@@ -13,7 +13,7 @@ const shell = document.getElementById('shell');
 shell.style.position = 'fixed';
 shell.style.inset = '0';
 shell.style.zIndex = '1';
-await import('/apps/app/ui/app.js');
+await import('../../ui/app.js');
 
 const $main = document.getElementById('main');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
