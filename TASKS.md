@@ -43,3 +43,20 @@ DriveProvider (in Sol's android/) enumerates the local directory only, and on An
 folder but Notes is online only, so nothing else is on disk (android_test.go pins that). Copies
 other apps save into an online-only folder are now removed or moved with files.delete/move. List remote folders without mirroring the drive; fetch on open or show a clear
 offline state. Verify on the Pixel.
+
+## Android: Share to another app (distinct from Sol sharing)
+
+- Keep Send to… and Share folder for Sol peers. For a single file add Share to another app…
+  on Android, taking a one-time copy into the native chooser. Desktop can keep Download;
+  public links, public hosting, folder permissions and multi-file export are out of this slice.
+- Coordinate the APK bridge in apv022/sol with one writer per repo. Fetch only the chosen file
+  if it is online-only, show progress and clear unavailable/offline errors, and do not open
+  the chooser until the file is ready. Ensure only the authorized Files UI can request the
+  selected file; no general shell, host paths or network bridge. Export through an Android
+  content URI with a temporary read grant and bounded temporary storage; keep existing data,
+  permissions and chooser dismissal unchanged.
+- Test the actual system Files provider on a current build as a separate step: nested online-only
+  dir and empty dir visible; open one file and compare bytes; the sibling stays remote. Test
+  Share to another app with a synthetic MIME fixture, chooser cancellation, unavailable source,
+  and no access to a second unrelated file. Record emulator vs. phone separately. Beta.7 lacks
+  the provider fix. No releases, signing or Sol pin changes in this task.
