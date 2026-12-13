@@ -16,6 +16,8 @@
      "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}, "effect": "read"},
     {"name": "files.read", "description": "Where a file's content is: its blob hash, and a local path when the folder is kept on this device.",
      "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}, "effect": "read"},
+    {"name": "files.share_app", "description": "Prepare one file to hand to another app (Share to another app…, Android): checks that it can be reached now, even when it is online only, and returns its name, MIME type, size and the /raw URL the phone shell fetches before it opens the system chooser. Writes nothing. Not for sharing with Sol people: see files.share and files.send.",
+     "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}, "effect": "read"},
     {"name": "files.write", "description": "Create or replace a file from a blob hash or from text. Pass base (the blob you started from) to detect a concurrent edit.",
      "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}, "blob": {"type": "string"}, "text": {"type": "string"}, "base": {"type": "string"}}}, "effect": "write"},
     {"name": "files.mkdir", "description": "Create a folder.",

@@ -9,10 +9,12 @@ const now = Date.now();
 export const backend = {
   calls: [],
   fail: new Map(),
+  offline: false, // files.share_app: the source device is unreachable
   files: new Map(), // path -> {type, size}
   reset(paths) {
     this.calls = [];
     this.fail = new Map();
+    this.offline = false;
     this.files = new Map();
     for (const p of paths) {
       const parts = p.split('/');
@@ -60,6 +62,13 @@ export async function call(action, args = {}) {
     case 'files.copy': check(args.from); moveTree(args.from, args.to, true); return { from: args.from, to: args.to };
     case 'files.mkdir': backend.files.set(args.path, { type: 'dir' }); return { path: args.path };
     case 'files.stat': check(args.path); return entry(args.path, backend.files.get(args.path));
+    case 'files.share_app': {
+      check(args.path);
+      if (backend.files.get(args.path).type !== 'file') throw new FakeError('bad_request', 'folder');
+      if (backend.offline) throw new FakeError('unavailable', 'this file cannot be fetched right now: the device that has it is offline. Try again when it is back');
+      const name = args.path.split('/').pop();
+      return { path: args.path, name, mime: 'text/csv', size: backend.files.get(args.path).size, ready: true, url: '/raw?path=' + encodeURIComponent(args.path) + '&v=h&download=1' };
+    }
     case 'files.trash_restore': return { restored: [] };
     case 'files.received': return { received: [] };
     case 'files.sent': return { sent: [] };

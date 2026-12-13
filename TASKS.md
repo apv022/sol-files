@@ -46,6 +46,14 @@ offline state. Verify on the Pixel.
 
 ## Android: Share to another app (distinct from Sol sharing)
 
+Built 2026-12-13: action files.share_app (vets one file, returns name/MIME/size and its /raw URL;
+unreachable source is an "unavailable" error), and "Share to another app…" in the selection bar,
+menus and viewer when window.SolAndroid.shareFile exists (Android only; desktop keeps Download).
+The UI calls the action, then the bridge (Sol android/, SharePolicy + ShareProvider) fetches only
+that file and opens the chooser when ready; progress arrives as "sol-share-app" events. Checks:
+make check passes; make browser-test PASS 32 + PASS 15. Emulator results: see Sol's TASKS.md.
+Sol pin NOT bumped (needs APV); the bridge in Sol is inert until the pin includes this commit.
+
 - Keep Send to… and Share folder for Sol peers. For a single file add Share to another app…
   on Android, taking a one-time copy into the native chooser. Desktop can keep Download;
   public links, public hosting, folder permissions and multi-file export are out of this slice.

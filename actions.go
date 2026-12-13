@@ -51,6 +51,7 @@ func (a *App) registerActions(act *sol.Actions) {
 	h("files.list", a.actList)
 	h("files.stat", a.actStat)
 	h("files.read", a.actRead)
+	h("files.share_app", a.actShareApp)
 	h("files.write", a.actWrite)
 	h("files.mkdir", a.actMkdir)
 	h("files.move", a.actMove)

@@ -36,6 +36,8 @@ const state = {
 };
 const phoneQ = matchMedia('(max-width: 760px)');
 // The Android app opens files in the system viewer: its WebView cannot show a PDF in a frame.
+// Share to another app… exists only there too: the shell hands one file to the system chooser.
+const canShareApp = () => typeof window.SolAndroid?.shareFile === 'function';
 const opener = window.SolAndroid?.open ? (url, mime, name) => window.SolAndroid.open(url, mime, name) : null;
 
 // ---------- helpers ----------
@@ -218,6 +220,7 @@ function entryActions(es) {
   const w = writable(es);
   return [
     one && one.type === 'file' && { act: 'download', icon: 'download', label: 'Download' },
+    one && one.type === 'file' && !one.virtual && canShareApp() && { act: 'shareapp', icon: 'upload', label: 'Share to another app…' },
     one && w && { act: 'rename', icon: 'edit', label: 'Rename' },
     one && hasVersions(one) && { act: 'versions', icon: 'clock', label: 'Versions' },
     one && one.type === 'dir' && w && !one.path.startsWith('Shared/') && { act: 'share', icon: 'share', label: 'Share' },
@@ -580,7 +583,8 @@ function undoToast(message, undo) {
 const viewerActions = [
   { act: 'download', icon: 'download', label: 'Download' },
   { act: 'send', icon: 'send', label: 'Send to…', when: (e) => sendable([e]) },
-  { act: 'share', icon: 'share', label: 'Share', when: () => canShareFiles() },
+  { act: 'shareapp', icon: 'upload', label: 'Share to another app…', when: (e) => !e.virtual && canShareApp() },
+  { act: 'share', icon: 'share', label: 'Share', when: () => canShareFiles() && !canShareApp() },
   { act: 'rename', icon: 'edit', label: 'Rename', when: (e) => writable([e]) },
   { act: 'versions', icon: 'clock', label: 'Versions', when: (e) => hasVersions(e) },
   { act: 'delete', icon: 'trash', label: 'Delete', danger: true, when: (e) => writable([e]) },
@@ -604,6 +608,7 @@ function preview(path, size, more = {}) {
 async function viewerAct(act, e, v) {
   if (act === 'download') return saveFile(e);
   if (act === 'send') return sendSheet([e]);
+  if (act === 'shareapp') return shareToApp(e);
   if (act === 'versions') return versionsSheet(e);
   if (act === 'open-failed') return toast('Could not open it here; try Download', { kind: 'error' });
   if (act === 'share') {
@@ -622,6 +627,36 @@ async function viewerAct(act, e, v) {
   }
   if (act === 'delete') {
     try { await removeFiles([e]); v.remove(v.index); } catch (err) { fail(err); }
+  }
+}
+
+/**
+ * Share to another app… (Android): files.share_app vets the one file (reachable now, even when
+ * online only), then the shell fetches just that file and opens the system chooser only when it
+ * is ready. The shell reports on window as "sol-share-app" ({state: fetching|ready|error, done,
+ * total, message}); a progress toast shows until then. Nothing here writes to Sol.
+ */
+let sharingApp = false;
+async function shareToApp(e) {
+  if (sharingApp || !canShareApp()) return;
+  sharingApp = true;
+  const t = toast('Preparing ' + e.name + '…', { kind: 'info', ms: 600000 });
+  const end = () => { sharingApp = false; removeEventListener('sol-share-app', onEvent); clearTimeout(timer); t.dataset.leaving = ''; setTimeout(() => t.remove(), 220); };
+  const onEvent = (ev) => {
+    const d = ev.detail || {};
+    if (d.state === 'fetching') {
+      t.textContent = 'Preparing ' + e.name + (d.total > 0 ? ' · ' + Math.min(100, Math.floor((100 * d.done) / d.total)) + '%' : ' · ' + fmtSize(d.done || 0));
+    } else if (d.state === 'ready') end();
+    else if (d.state === 'error') { end(); toast(d.message || 'Could not share ' + e.name, { kind: 'error', ms: 8000 }); }
+  };
+  const timer = setTimeout(() => { if (sharingApp) { end(); toast('Sharing ' + e.name + ' took too long. Try again.', { kind: 'error', ms: 8000 }); } }, 10 * 60 * 1000);
+  addEventListener('sol-share-app', onEvent);
+  try {
+    const r = await call('files.share_app', { path: e.path });
+    if (!window.SolAndroid.shareFile(r.url, r.mime, r.name)) throw new Error('Share to another app is not available here');
+  } catch (err) {
+    end();
+    toast(err?.message || String(err), { kind: 'error', ms: 8000 });
   }
 }
 
@@ -768,6 +803,7 @@ const nameOrCount = (es) => (es.length === 1 ? `"${es[0].name}"` : plural(es.len
  */
 const ops = {
   download(es) { saveFile(es[0]); return new Set(); },
+  shareapp(es) { if (es[0].type === 'file') shareToApp(es[0]); return undefined; },
   async rename([e]) {
     const name = await ask({ title: 'Rename', label: 'New name', value: e.name, ok: 'Rename' });
     if (!name || name === e.name) return undefined;

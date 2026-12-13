@@ -65,6 +65,57 @@ test('Ctrl/Cmd toggles, Shift selects a range, a plain click opens', async () =>
   assert.ok(!document.querySelector('.viewer'));
 });
 
+test('Share to another app… shows only on Android for one file, vets it, then hands it to the shell', async () => {
+  await reset();
+  // Desktop: no bridge, no entry (Download stays).
+  click(row('a.txt'));
+  rightClick(row('a.txt'));
+  await wait(40);
+  assert.ok(menuLabels().includes('Download') && !menuLabels().some((l) => l.startsWith('Share to another app')), 'desktop: ' + menuLabels());
+  key(document.body, 'Escape');
+  const shared = [];
+  window.SolAndroid = { shareFile: (url, mime, name) => { shared.push({ url, mime, name }); return true; } };
+  try {
+    await reset();
+    rightClick(row('a.txt'));
+    await wait(40);
+    assert.ok(menuLabels().includes('Download') && menuLabels().includes('Share to another app…') && menuLabels().includes('Send to…'), 'android: ' + menuLabels());
+    menuItem('Share to another app…').click();
+    await wait(80);
+    assert.equal(backend.calls.filter((c) => c.action === 'files.share_app').map((c) => c.args.path).join(), 'a.txt');
+    assert.equal(shared.length, 1, 'the shell is asked once');
+    assert.equal(shared[0].url, '/raw?path=a.txt&v=h&download=1');
+    assert.ok(lastToast().startsWith('Preparing a.txt'), 'progress toast: ' + lastToast());
+    window.dispatchEvent(new CustomEvent('sol-share-app', { detail: { state: 'fetching', done: 50, total: 200 } }));
+    assert.ok(lastToast().includes('25%'), 'progress: ' + lastToast());
+    window.dispatchEvent(new CustomEvent('sol-share-app', { detail: { state: 'ready' } }));
+    await wait(300);
+    assert.ok(![...document.querySelectorAll('sol-toast .toast')].some((t) => t.textContent.startsWith('Preparing')), 'progress toast gone');
+    // A folder and a multi-selection do not offer it.
+    await reset();
+    rightClick(row('Docs'));
+    await wait(40);
+    assert.ok(!menuLabels().includes('Share to another app…'), 'folder: ' + menuLabels());
+    key(document.body, 'Escape');
+    click(row('a.txt'), { ctrlKey: true });
+    click(row('b.txt'), { ctrlKey: true });
+    rightClick(row('b.txt'));
+    await wait(40);
+    assert.ok(!menuLabels().includes('Share to another app…'), 'two files: ' + menuLabels());
+    key(document.body, 'Escape');
+    // An unreachable source: a clear error, the shell is never asked (no chooser).
+    await reset();
+    backend.offline = true;
+    shared.length = 0;
+    rightClick(row('b.txt'));
+    await wait(40);
+    menuItem('Share to another app…').click();
+    await wait(120);
+    assert.equal(shared.length, 0, 'no chooser when the file cannot be fetched');
+    assert.ok(lastToast().includes('offline'), 'clear error: ' + lastToast());
+  } finally { delete window.SolAndroid; }
+});
+
 test('right-click inside the selection keeps it and acts on all of it', async () => {
   await reset();
   click(row('a.txt'), { ctrlKey: true });
