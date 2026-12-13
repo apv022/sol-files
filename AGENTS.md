@@ -1,0 +1,1 @@
+Maintain Sol files as an independent Go module. Read README.md. Use only the public Sol SDK, shared UI kit and standard library. Keep app IDs, storage, action names and export formats compatible. Test against memsol. Run make check before every commit. One branch per task. APV authorship only. No publishing, signing or deployment without APV approval.
