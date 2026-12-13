@@ -485,7 +485,9 @@ func (a *App) actMove(ctx context.Context, c sol.Call) (any, error) {
 // renameOnDisk moves local copies (and their index entries) so a move does not download
 // anything again. Best effort: reconcile fixes whatever is left.
 func (a *App) renameOnDisk(from, to string) {
-	if !a.isKept(from) || !a.isKept(to) {
+	// A kept copy moving into an online-only folder is dropped by reconcile instead. A local copy
+	// in an online-only folder (saved there by another app) moves with its name.
+	if a.isKept(from) && !a.isKept(to) {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(a.disk(to)), 0o755); err != nil {

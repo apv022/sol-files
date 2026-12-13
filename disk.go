@@ -628,10 +628,8 @@ func (a *App) reconcilePass(ctx context.Context) (bool, error) {
 				continue
 			}
 		}
-		if !a.isKept(k) {
-			a.dropIndex(k)
-			continue
-		}
+		// Kept or not: an indexed copy on disk is ours (online-only folders hold one when
+		// another app saved a file there), so it goes too, unless it was edited here.
 		full := a.disk(k)
 		h, err := sha256File(full)
 		switch {

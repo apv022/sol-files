@@ -17,6 +17,7 @@ virtual/read-only rules. Test partial errors and the selection changing during s
 
 Empty and populated nested folders made on desktop: compare files.list, kept versus online-only
 state, the Android Sol UI and the system document picker before and after files.keep.
-DriveProvider (in Sol's android/) enumerates the local directory only: verify the cause before
-changing it. List remote folders without mirroring the drive; fetch on open or show a clear
+DriveProvider (in Sol's android/) enumerates the local directory only, and on Android every
+folder but Notes is online only, so nothing else is on disk (android_test.go pins that). Copies
+other apps save into an online-only folder are now removed or moved with files.delete/move. List remote folders without mirroring the drive; fetch on open or show a clear
 offline state. Verify on the Pixel.
