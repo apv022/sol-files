@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>running</title>
+<script type="importmap">{"imports": {"/sol.js": "/apps/app/test/app/fakesol.js", "/kit/kit.js": "/ui/kit/kit.js"}}</script>
+<link rel="stylesheet" href="/ui/kit/tokens.css">
+<link rel="stylesheet" href="/ui/kit/kit.css">
+<link rel="stylesheet" href="/apps/app/ui/app.css">
+<body>
+<h1 id="summary">running</h1>
+<ul id="results"></ul>
+<sol-app-shell id="shell" heading="Files">
+  <nav slot="nav">
+    <a class="nav-item" href="#/" data-id="files">My files</a>
+    <a class="nav-item" href="#!conflicts" data-id="conflicts">Conflicts<span class="badge tint" id="conflict-count" hidden></span></a>
+  </nav>
+  <main id="main"></main>
+</sol-app-shell>
+<input type="file" id="picker" multiple hidden aria-hidden="true">
+<div id="dropveil" hidden></div>
+<script type="module">
+import { run } from '/ui/kit/testing.js';
+// Firefox's own built-in extensions (form autofill reacts to the search and file inputs) inject
+// styles that the page's policy blocks; those are the browser's, not the app's, so only they
+// are kept from the suite's CSP check.
+addEventListener('securitypolicyviolation', (e) => { if (e.sourceFile?.startsWith('moz-extension')) e.stopImmediatePropagation(); }, true);
+run(() => import('./app.test.js'));
+</script>

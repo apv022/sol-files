@@ -7,6 +7,7 @@ import { toast, showMenu, contextMenu } from '/kit/kit.js';
 import { openViewer, openViewerNow, viewKind, fmtSize } from './viewer.js';
 import { sendable, sendWhat, statusLabel, orderPeople, personLabel, pendingIn, recentOut } from './send.js';
 import { trashWhere, trashWhat, trashWho, goneIn, trashSummary, expiryDelay, hasVersions, versionWho } from './trash.js';
+import { bindSelection, menuTargets, settle, focusRow } from './select.js';
 
 const $main = document.getElementById('main');
 const $shell = document.getElementById('shell');
@@ -191,7 +192,7 @@ const glyph = (e, k) => (k === 'image' && !e.virtual
 
 function listRow(e) {
   const sel = state.sel.has(e.path);
-  return html`<div data-item class="frow ${sel ? 'sel' : ''}" ${raw(e.type === 'dir' && !state.selecting ? 'data-chevron' : '')} data-path="${e.path}" data-type="${e.type}" tabindex="0">
+  return html`<div data-item class="frow ${sel ? 'sel' : ''}" ${raw(e.type === 'dir' && !state.selecting ? 'data-chevron' : '')} data-path="${e.path}" data-type="${e.type}" aria-selected="${sel ? 'true' : 'false'}" tabindex="-1">
     ${pickBox(e, sel)}
     <span class="glyph">${glyph(e, kindOf(e))}</span>
     <div class="grow name"><div class="line"><span class="title">${e.name}</span>${badges(e)}</div><span class="row-sub">${state.route.kind === 'search' ? parent(e.path) || 'My files' : subLine(e)}</span></div>
@@ -202,7 +203,7 @@ function listRow(e) {
 
 function tile(e) {
   const sel = state.sel.has(e.path);
-  return html`<div class="tile ${sel ? 'sel' : ''}" data-item data-path="${e.path}" data-type="${e.type}" tabindex="0">
+  return html`<div class="tile ${sel ? 'sel' : ''}" data-item data-path="${e.path}" data-type="${e.type}" role="listitem" aria-selected="${sel ? 'true' : 'false'}" tabindex="-1">
     ${pickBox(e, sel)}
     <span class="art">${glyph(e, kindOf(e))}</span>
     <span class="title">${e.name}</span>
@@ -227,10 +228,16 @@ function entryActions(es) {
   ].filter(Boolean);
 }
 
+let barShown = false; // the bar animates in only when it appears, not on every rerender
+// The selection bar: what can be done with the selection, its count and a way to clear it. It
+// shows for any selection (Ctrl/Shift clicks, a marquee, the keyboard or touch select mode).
 function selBar() {
   const es = selected();
-  if (!state.selecting || !es.length) return '';
-  return html`<div class="selbar glass" role="toolbar" aria-label="Selection">${entryActions(es).map((a) => html`<button type="button" class="${a.danger ? 'danger' : 'ghost'}" data-act="${a.act}"><sol-icon name="${a.icon}"></sol-icon><span>${a.label}</span></button>`)}</div>`;
+  if (!es.length) return '';
+  return html`<div class="selbar glass ${barShown ? '' : 'enter'}" role="toolbar" aria-label="Selection">
+    <span class="selcount" aria-live="polite">${es.length} selected</span>
+    ${entryActions(es).map((a) => html`<button type="button" class="${a.danger ? 'danger' : 'ghost'}" data-op="${a.act}"><sol-icon name="${a.icon}"></sol-icon><span>${a.label}</span></button>`)}
+    <button type="button" class="ghost icon-btn selclear" data-op="clear" aria-label="Clear selection" title="Clear selection (Esc)"><sol-icon name="close"></sol-icon></button></div>`;
 }
 
 const canWriteHere = () => state.route.kind === 'dir' && !isVirtual(state.route.path) && !(state.here && state.here.read_only);
@@ -263,8 +270,11 @@ const barMenus = {
   more(el) {
     const here = state.here;
     const mine = here && state.route.kind === 'dir' && state.route.path && !isVirtual(state.route.path);
+    const es = selected();
     showMenu([
-      { label: 'Select', icon: 'check', disabled: !state.entries.some((e) => !e.virtual), onSelect: () => { state.selecting = true; draw(); } },
+      ...(es.length ? [...entryMenu(es, null), { separator: true }] : []),
+      !es.length && { label: 'Select', icon: 'check', disabled: !state.entries.some((e) => !e.virtual), onSelect: () => { state.selecting = true; draw(); } },
+      { label: 'Select all', icon: 'check', disabled: !state.entries.some((e) => !e.virtual), onSelect: () => { state.selecting = phoneQ.matches || state.selecting; selCtl.selectAll(); } },
       { label: state.view === 'list' ? 'View as grid' : 'View as list', icon: state.view === 'list' ? 'grid' : 'list', onSelect: () => actions.view() },
       mine && { separator: true },
       mine && { label: here.kept ? 'Make online only' : 'Keep on this device', icon: here.kept ? 'globe' : 'download', onSelect: () => actions.keep() },
@@ -400,10 +410,21 @@ function draw() {
   $shell.setCurrent(r.kind === 'conflicts' ? 'conflicts' : r.kind === 'sync' ? 'sync' : r.kind === 'trash' ? 'trash' : r.kind === 'dir' && (r.path === 'Shared' || r.path.startsWith('Shared/')) ? 'shared' : 'files');
   const active = document.activeElement;
   const hadSearch = active && active.id === 'search';
+  // A rerender (a click, a sync, a selection change) replaces the rows: keep keyboard focus on
+  // the same row, and one row in the Tab order.
+  const focused = $main.contains(active) ? active.closest?.('[data-item][data-path]')?.dataset.path : null;
   if (!state.entries.length && state.selecting) state.selecting = false;
   drawBar();
   render($main, r.kind === 'conflicts' ? conflictsView() : r.kind === 'sync' ? syncView() : r.kind === 'trash' ? trashView() : r.kind === 'search' ? searchView() : dirView());
   if (hadSearch) { const s = document.getElementById('search'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
+  barShown = !!$main.querySelector('.selbar');
+  $main.classList.toggle('has-selbar', barShown);
+  const rows = rowEls();
+  if (rows.length) {
+    const cur = rows.find((el) => el.dataset.path === (focused ?? selCtl?.anchor)) || rows[0];
+    for (const el of rows) el.tabIndex = el === cur ? 0 : -1;
+    if (focused && cur.dataset.path === focused) cur.focus({ preventScroll: true });
+  }
 }
 
 // ---------- dialogs ----------
@@ -605,15 +626,35 @@ function saveFile(e, url = rawURL(e, true)) {
   a.remove();
 }
 
-/** Deletes entries into Trash; the toast's Undo restores them from there (folders too). */
+/**
+ * Runs one call per entry and reports: the results ([{path, error}]) say which failed, so they
+ * can stay selected, and the error toast counts them (settle in select.js).
+ */
+async function eachEntry(es, verb, doVerb, fn) {
+  const results = [];
+  for (const e of es) {
+    try { await fn(e); results.push({ path: e.path, error: null }); } catch (error) { results.push({ path: e.path, error }); }
+  }
+  const s = settle(results, verb, doVerb);
+  if (s.failed) toast(s.message, { kind: 'error', ms: 8000 });
+  soon();
+  return { results, sel: s.sel, ok: results.length - s.failed };
+}
+
+/**
+ * Deletes entries into Trash, one call each so one that cannot go (read only, gone meanwhile)
+ * does not stop the others; the toast's Undo restores everything that went (folders too).
+ */
 async function removeFiles(es) {
-  const out = await call('files.delete', { paths: es.map((e) => e.path) });
-  const what = es.length === 1 ? es[0].name : plural(es.length, 'item');
-  const ids = out.trash || [];
+  const ids = [];
+  const out = await eachEntry(es, 'Deleted', 'delete', async (e) => { ids.push(...((await call('files.delete', { paths: [e.path] })).trash || [])); });
+  if (!out.ok) { if (es.length === 1) throw out.results[0].error; return out; }
+  const gone = es.filter((e) => !out.sel.has(e.path));
+  const what = gone.length === 1 ? gone[0].name : plural(gone.length, 'item');
   // Things deleted in a folder someone shares with me go to its owner's Trash, not mine.
   if (ids.length) undoToast('Moved ' + what + ' to Trash', () => call('files.trash_restore', { ids }));
   else toast('Deleted ' + what);
-  soon();
+  return out;
 }
 
 /** The Versions sheet of one file: earlier contents with Download, Restore and Delete. */
@@ -708,14 +749,107 @@ async function collect(dt) {
 }
 
 const selected = () => state.entries.filter((e) => state.sel.has(e.path));
+const entryOf = (p) => state.entries.find((x) => x.path === p);
+const orderPaths = () => state.entries.filter((e) => !e.virtual).map((e) => e.path);
+const nameOrCount = (es) => (es.length === 1 ? `"${es[0].name}"` : plural(es.length, 'item'));
+
+/**
+ * The operations behind entryActions, each on an explicit list of entries (the selection, or the
+ * one row a context menu was opened on). Each returns the paths that should stay selected (the
+ * ones that failed; empty when all worked), or undefined when nothing was done (cancelled).
+ */
+const ops = {
+  download(es) { saveFile(es[0]); return new Set(); },
+  async rename([e]) {
+    const name = await ask({ title: 'Rename', label: 'New name', value: e.name, ok: 'Rename' });
+    if (!name || name === e.name) return undefined;
+    return (await eachEntry([e], 'Renamed', 'rename', () => call('files.move', { from: e.path, to: join(parent(e.path), name) }))).sel;
+  },
+  versions([e]) { if (hasVersions(e)) versionsSheet(e); return undefined; },
+  share([e]) { shareSheet(e.path); return undefined; },
+  send(es) { if (sendable(es)) sendSheet(es); return undefined; },
+  async move(es) {
+    const dest = await pickFolder({ title: 'Move ' + (es.length === 1 ? es[0].name : plural(es.length, 'item')), ok: 'Move here', start: state.route.kind === 'dir' ? state.route.path : '', exclude: es.filter((e) => e.type === 'dir').map((e) => e.path) });
+    if (dest === null) return undefined;
+    const out = await eachEntry(es, 'Moved', 'move', async (e) => { if (parent(e.path) !== dest) await call('files.move', { from: e.path, to: join(dest, e.name) }); });
+    if (out.ok) toast((out.ok === es.length ? 'Moved' : 'Moved ' + out.ok + ' of ' + es.length) + ' to ' + (dest || 'My files'));
+    return out.sel;
+  },
+  async copy(es) {
+    const dest = await pickFolder({ title: 'Copy ' + (es.length === 1 ? es[0].name : plural(es.length, 'item')), ok: 'Copy here', start: state.route.kind === 'dir' ? state.route.path : '', exclude: es.filter((e) => e.type === 'dir').map((e) => e.path) });
+    if (dest === null) return undefined;
+    const out = await eachEntry(es, 'Copied', 'copy', (e) => call('files.copy', { from: e.path, to: join(dest, parent(e.path) === trimSlashes(dest) ? 'Copy of ' + e.name : e.name) }));
+    if (out.ok) toast((out.ok === es.length ? 'Copied ' + nameOrCount(es) : 'Copied ' + out.ok + ' of ' + es.length) + ' to ' + (dest || 'My files'));
+    return out.sel;
+  },
+  async delete(es) {
+    if (es.some((e) => e.type === 'dir')) {
+      const what = es.length === 1 ? `the folder "${es[0].name}" and everything in it` : plural(es.length, 'item') + ', folders with everything in them';
+      if (!(await confirmBox({ title: 'Delete', body: `Delete ${what} from all your devices? It stays in Trash for a while.`, ok: 'Delete', danger: true }))) return undefined;
+    }
+    try { return (await removeFiles(es)).sel; } catch (e) { fail(e); return new Set(es.map((x) => x.path)); }
+  },
+};
+
+/**
+ * Runs an operation on entries. When they are the selection, the selection becomes what failed
+ * (select mode ends when everything worked); a context menu on a row outside the selection acts
+ * on that row only and leaves the selection alone.
+ */
+async function runOp(act, es) {
+  if (!es.length || !ops[act]) return;
+  const onSel = es.every((e) => state.sel.has(e.path)) && es.length === state.sel.size;
+  let keep;
+  try { keep = await ops[act](es); } catch (e) { fail(e); soon(); return; }
+  if (keep === undefined || !onSel) return;
+  state.sel = keep;
+  if (!keep.size) state.selecting = false;
+  draw();
+}
+
+/** Context, overflow and long-press menu items for entries (one list for all of them). */
+function entryMenu(es, row) {
+  const one = es.length === 1 ? es[0] : null;
+  const items = [];
+  if (one) items.push({ label: one.type === 'dir' ? 'Open' : 'Preview', icon: one.type === 'dir' ? 'folder' : 'eye', onSelect: () => actions.open(one.path, row) });
+  if (one?.virtual) return items;
+  if (one && items.length) items.push({ separator: true });
+  for (const a of entryActions(es)) items.push({ label: a.label, icon: a.icon, danger: a.danger, onSelect: () => runOp(a.act, es) });
+  items.push({ separator: true });
+  if (!state.selecting) items.push({ label: 'Select', icon: 'check', onSelect: () => { state.selecting = true; state.sel = new Set([...state.sel, ...es.map((e) => e.path)]); draw(); } });
+  if (state.sel.size) items.push({ label: 'Clear selection', icon: 'close', onSelect: () => actions.clear() });
+  return items;
+}
+
+// Marks the rows a menu acts on while it is open (outside the selection, so it is clear that
+// only that row is meant); the mark goes when the menu closes.
+function markTargets(paths) {
+  for (const el of document.querySelectorAll('[data-item].ctx')) el.classList.remove('ctx');
+  for (const p of paths) $main.querySelector(`[data-item][data-path="${CSS.escape(p)}"]`)?.classList.add('ctx');
+  requestAnimationFrame(() => {
+    const menu = document.querySelector('body > .menu');
+    if (!menu) { markTargets([]); return; }
+    const mo = new MutationObserver(() => { if (!menu.isConnected) { mo.disconnect(); for (const el of document.querySelectorAll('[data-item].ctx')) el.classList.remove('ctx'); } });
+    mo.observe(document.body, { childList: true });
+  });
+}
+
+/** The menu for a row: the selection when the row is in it, else the row alone. */
+function rowMenu(row) {
+  const e = entryOf(row.dataset.path);
+  if (!e) return [];
+  const es = menuTargets(state.sel, e.path, orderPaths()).map(entryOf).filter(Boolean);
+  row.focus({ preventScroll: true }); // the menu gives focus back here when it closes
+  if (!state.sel.has(e.path)) markTargets([e.path]);
+  return entryMenu(es, row);
+}
 
 const actions = {
   open(p, el) {
-    const type = el.closest('[data-type]')?.dataset.type;
+    const type = entryOf(p)?.type ?? el?.closest('[data-type]')?.dataset.type;
     if (type === 'dir') { state.sel.clear(); go(p); } else preview(p);
   },
   pick(p, el) { if (el.checked) state.sel.add(p); else state.sel.delete(p); draw(); },
-  toggle(p) { if (state.sel.has(p)) state.sel.delete(p); else state.sel.add(p); draw(); },
   clear() { state.sel.clear(); state.selecting = false; draw(); },
   upload() { document.getElementById('picker').click(); },
   view() { state.view = state.view === 'list' ? 'grid' : 'list'; store.set('files-view', state.view); draw(); },
@@ -723,43 +857,6 @@ const actions = {
     const name = await ask({ title: 'New folder', label: 'Name', ok: 'Create' });
     if (name) await run(() => call('files.mkdir', { path: join(state.route.path, name) }));
   },
-  async rename() {
-    const [e] = selected();
-    const name = await ask({ title: 'Rename', label: 'New name', value: e.name, ok: 'Rename' });
-    if (name && name !== e.name) { state.sel.clear(); await run(() => call('files.move', { from: e.path, to: join(parent(e.path), name) })); }
-  },
-  async move() {
-    const es = selected();
-    const dest = await pickFolder({ title: es.length === 1 ? 'Move ' + es[0].name : 'Move ' + plural(es.length, 'item'), ok: 'Move here', start: state.route.kind === 'dir' ? state.route.path : '', exclude: es.filter((e) => e.type === 'dir').map((e) => e.path) });
-    if (dest === null) return;
-    state.sel.clear();
-    await run(async () => {
-      for (const e of es) if (parent(e.path) !== dest) await call('files.move', { from: e.path, to: join(dest, e.name) });
-      toast('Moved to ' + (dest || 'My files'));
-    });
-  },
-  async copy() {
-    const es = selected();
-    const dest = await pickFolder({ title: es.length === 1 ? 'Copy ' + es[0].name : 'Copy ' + plural(es.length, 'item'), ok: 'Copy here', start: state.route.kind === 'dir' ? state.route.path : '', exclude: es.filter((e) => e.type === 'dir').map((e) => e.path) });
-    if (dest === null) return;
-    await run(async () => {
-      for (const e of es) await call('files.copy', { from: e.path, to: join(dest, parent(e.path) === trimSlashes(dest) ? 'Copy of ' + e.name : e.name) });
-    });
-  },
-  async delete() {
-    const es = selected();
-    if (!es.length) return;
-    const dirs = es.filter((e) => e.type === 'dir');
-    if (dirs.length) {
-      const what = es.length === 1 ? `the folder "${es[0].name}" and everything in it` : plural(es.length, 'item') + ', folders with everything in them';
-      if (!(await confirmBox({ title: 'Delete', body: `Delete ${what} from all your devices? It stays in Trash for a while.`, ok: 'Delete', danger: true }))) return;
-    }
-    state.sel.clear();
-    await run(() => removeFiles(es));
-  },
-  download() { const [e] = selected(); saveFile(e); },
-  share() { const [e] = selected(); shareSheet(e.path); },
-  send() { const es = selected(); if (sendable(es)) return sendSheet(es); },
   async receive(p, el) {
     el.disabled = true;
     try {
@@ -778,7 +875,6 @@ const actions = {
     soon();
   },
   preview(p, el) { preview(p, el.dataset.size); },
-  versions() { const [e] = selected(); if (hasVersions(e)) return versionsSheet(e); },
   async trashRestore(p, el) {
     el.disabled = true;
     try {
@@ -801,29 +897,40 @@ const actions = {
 };
 
 const rowOf = (ev) => ev.target.closest('[data-item][data-path]');
+const listing = () => state.route.kind === 'dir' || state.route.kind === 'search';
+const rowEls = () => (listing() ? [...$main.querySelectorAll('.files > [data-item][data-path], .grid > [data-item][data-path]')] : []);
+// Selection by pointer and keyboard (select.js): Ctrl/Cmd toggles, Shift ranges, a drag on empty
+// space draws a marquee, arrows move, Shift+arrows extend, Space toggles, Ctrl+A selects all,
+// Shift+F10 or the menu key opens the row's menu.
+const selCtl = bindSelection($main, {
+  items: rowEls,
+  selectable: (el) => !entryOf(el.dataset.path)?.virtual,
+  get: () => state.sel,
+  set: (next) => { state.sel = next; draw(); },
+  blank: (t) => listing() && !state.error && (t === $main || t.matches('sol-list.files, .grid, .head, .searchrow')),
+  scroller: () => $main,
+  selecting: () => state.selecting,
+  menu: (row) => { const items = rowMenu(row); if (items.length) showMenu(items, { anchor: row, placement: 'bottom' }); },
+  open: (row) => actions.open(row.dataset.path, row),
+});
 $main.addEventListener('click', (ev) => {
   const t = ev.target.closest('[data-act]');
   if (t && actions[t.dataset.act]) {
     if (t.dataset.act === 'pick') { actions.pick(t.dataset.path, t); return; }
     ev.preventDefault();
-    const r = actions[t.dataset.act](t.dataset.path, t);
-    // Actions on the selection leave select mode once they have read it.
-    if (t.closest('.selbar')) { state.selecting = false; Promise.resolve(r).finally(() => { state.sel.clear(); draw(); }); }
+    actions[t.dataset.act](t.dataset.path, t);
+    return;
+  }
+  const op = ev.target.closest('.selbar [data-op]');
+  if (op) {
+    if (op.dataset.op === 'clear') actions.clear(); else runOp(op.dataset.op, selected());
     return;
   }
   if (ev.target.closest('a, button, input, select, label')) return;
   const row = rowOf(ev);
-  if (!row) return;
-  const e = state.entries.find((x) => x.path === row.dataset.path);
-  if (state.selecting || ev.ctrlKey || ev.metaKey) {
-    if (e && !e.virtual) { state.selecting = true; actions.toggle(row.dataset.path); }
-    return;
-  }
+  if (!row || !entryOf(row.dataset.path)) return;
+  if (selCtl.click(ev, row)) return;
   actions.open(row.dataset.path, row);
-});
-$main.addEventListener('keydown', (ev) => {
-  const row = ev.key === 'Enter' && ev.target.matches?.('[data-item][data-path]') ? ev.target : null;
-  if (row) { ev.preventDefault(); actions.open(row.dataset.path, row); }
 });
 $shell.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-bar]');
@@ -833,17 +940,11 @@ $shell.addEventListener('click', (ev) => {
   else if (id === 'list' || id === 'grid') { if (state.view !== id) actions.view(); }
   else barMenus[id]?.(b);
 });
-// Right-click (desktop) or long-press (touch) on a row: the same actions as the selection bar.
+// Right-click (desktop) or long-press (touch) on a row: the same items as the selection bar,
+// the overflow button and the keyboard menu (entryMenu).
 contextMenu($main, (ev) => {
   const row = rowOf(ev);
-  const e = row && state.entries.find((x) => x.path === row.dataset.path);
-  if (!e) return [];
-  const items = [{ label: e.type === 'dir' ? 'Open' : 'Preview', icon: 'eye', onSelect: () => actions.open(e.path, row) }];
-  if (e.virtual) return items;
-  const one = (act) => () => { state.sel = new Set([e.path]); const r = actions[act](e.path, row); Promise.resolve(r).finally(() => { state.sel.clear(); draw(); }); };
-  for (const a of entryActions([e])) items.push({ label: a.label, icon: a.icon, danger: a.danger, onSelect: one(a.act) });
-  items.push({ separator: true }, { label: 'Select', icon: 'check', onSelect: () => { state.selecting = true; state.sel = new Set([e.path]); draw(); } });
-  return items;
+  return row ? rowMenu(row) : [];
 });
 document.getElementById('picker').addEventListener('change', (ev) => { upload([...ev.target.files]); ev.target.value = ''; });
 let searchTimer = null;
@@ -856,8 +957,12 @@ const searchInput = (input) => {
 $shell.addEventListener('input', (ev) => { if (ev.target.id === 'search') searchInput(ev.target); });
 document.addEventListener('keydown', (ev) => {
   if (ev.defaultPrevented || openViewerNow() || document.querySelector('sol-dialog dialog[open]')) return;
-  if (ev.key === 'Escape' && state.selecting && !document.querySelector('.menu')) actions.clear();
-  if (ev.key === 'Delete' && state.sel.size && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) actions.delete();
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+  if (ev.key === 'Escape' && (state.selecting || state.sel.size) && !document.querySelector('.menu')) { ev.preventDefault(); actions.clear(); }
+  if (typing || !listing()) return;
+  if ((ev.key === 'Delete' || (ev.key === 'Backspace' && ev.metaKey)) && state.sel.size) { ev.preventDefault(); runOp('delete', selected()); }
+  if (ev.key === 'F2' && state.sel.size === 1 && writable(selected())) { ev.preventDefault(); runOp('rename', selected()); }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a' && !$main.contains(document.activeElement)) { ev.preventDefault(); selCtl.selectAll(); }
 });
 
 // Drag and drop upload.

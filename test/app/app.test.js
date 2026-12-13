@@ -1,0 +1,260 @@
+// The Files app itself (ui/app.js) in this page, against an in-memory backend (fakesol.js):
+// selection by pointer, marquee and keyboard, the context, overflow, long-press and keyboard
+// menus, and what happens to the selection when some items of an action fail.
+import { test, assert } from '/ui/kit/testing.js';
+import { backend } from '/sol.js';
+
+const NAMES = ['Docs/', 'Photos/', 'a.txt', 'b.txt', 'c.txt', 'd.txt'];
+backend.reset([...NAMES, ...Array.from({ length: 60 }, (_, i) => `Many/f${String(i).padStart(2, '0')}.txt`)]);
+localStorage.clear();
+location.hash = '#/';
+// The shell fills the window, over the result list, as it does in the real page.
+const shell = document.getElementById('shell');
+shell.style.position = 'fixed';
+shell.style.inset = '0';
+shell.style.zIndex = '1';
+await import('/apps/app/ui/app.js');
+
+const $main = document.getElementById('main');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rows = () => [...$main.querySelectorAll('[data-item][data-path]')];
+const row = (p) => $main.querySelector(`[data-item][data-path="${CSS.escape(p)}"]`);
+const sel = () => rows().filter((r) => r.getAttribute('aria-selected') === 'true').map((r) => r.dataset.path);
+const click = (el, o = {}) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...o }));
+const key = (el, k, o = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+const menu = () => document.querySelector('body > .menu');
+const menuLabels = () => [...(menu()?.querySelectorAll('[role="menuitem"]') || [])].map((b) => b.textContent.trim());
+const menuItem = (label) => [...menu().querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.trim() === label);
+const rightClick = (el) => {
+  const r = el.getBoundingClientRect();
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 10, clientY: r.top + 5 }));
+};
+const ptr = (el, type, x, y, o = {}) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y, isPrimary: true, ...o }));
+const deletes = () => backend.calls.filter((c) => c.action === 'files.delete').map((c) => c.args.paths.join('+'));
+const lastToast = () => [...document.querySelectorAll('sol-toast .toast')].pop()?.textContent || '';
+async function reset(hash = '#/') {
+  document.querySelector('body > .menu') && key(document.activeElement || document.body, 'Escape');
+  backend.reset([...NAMES, ...Array.from({ length: 60 }, (_, i) => `Many/f${String(i).padStart(2, '0')}.txt`)]);
+  if (location.hash !== hash) location.hash = hash; else dispatchEvent(new HashChangeEvent('hashchange'));
+  await wait(60);
+  key(document.body, 'Escape'); // clears any selection left over
+  await wait(20);
+}
+async function settle() { await wait(200); }
+
+test('Ctrl/Cmd toggles, Shift selects a range, a plain click opens', async () => {
+  await reset();
+  assert.deepEqual(rows().map((r) => r.dataset.path), ['Docs', 'Many', 'Photos', 'a.txt', 'b.txt', 'c.txt', 'd.txt']);
+  click(row('a.txt'), { ctrlKey: true });
+  click(row('c.txt'), { metaKey: true });
+  assert.deepEqual(sel(), ['a.txt', 'c.txt']);
+  assert.ok($main.querySelector('.selbar'), 'a selection shows the bar');
+  assert.ok($main.querySelector('.selbar .selcount').textContent.includes('2 selected'));
+  click(row('c.txt'), { ctrlKey: true });
+  assert.deepEqual(sel(), ['a.txt'], 'Ctrl-click again deselects');
+  click(row('d.txt'), { shiftKey: true });
+  assert.deepEqual(sel(), ['c.txt', 'd.txt'], 'Shift ranges from the anchor (the last Ctrl-clicked row)');
+  click(row('a.txt'), { shiftKey: true });
+  assert.deepEqual(sel(), ['a.txt', 'b.txt', 'c.txt'], 'a new Shift range from the same anchor replaces the old one');
+  click(row('Photos'), { ctrlKey: true });
+  click(row('Docs'), { shiftKey: true, ctrlKey: true });
+  assert.deepEqual(sel(), ['Docs', 'Many', 'Photos', 'a.txt', 'b.txt', 'c.txt'], 'Ctrl+Shift adds a range');
+  click(row('d.txt'));
+  assert.ok(document.querySelector('.viewer'), 'a plain click on a file opens the viewer');
+  key(document.body, 'Escape');
+  assert.ok(!document.querySelector('.viewer'));
+});
+
+test('right-click inside the selection keeps it and acts on all of it', async () => {
+  await reset();
+  click(row('a.txt'), { ctrlKey: true });
+  click(row('b.txt'), { ctrlKey: true });
+  rightClick(row('b.txt'));
+  assert.ok(menu(), 'menu open');
+  assert.deepEqual(sel(), ['a.txt', 'b.txt'], 'the selection survives the right-click');
+  assert.ok(!menuLabels().includes('Rename'), 'two items: no Rename');
+  menuItem('Delete').click();
+  await settle();
+  assert.deepEqual(deletes(), ['a.txt', 'b.txt'], 'both selected files were deleted');
+  assert.deepEqual(rows().map((r) => r.dataset.path), ['Docs', 'Many', 'Photos', 'c.txt', 'd.txt']);
+  assert.deepEqual(sel(), [], 'a fully successful action clears the selection');
+});
+
+test('right-click outside the selection targets only that row', async () => {
+  await reset();
+  click(row('a.txt'), { ctrlKey: true });
+  click(row('b.txt'), { ctrlKey: true });
+  rightClick(row('d.txt'));
+  assert.ok(row('d.txt').classList.contains('ctx'), 'the target row is marked');
+  assert.deepEqual(sel(), ['a.txt', 'b.txt'], 'the selection is left alone');
+  assert.ok(menuLabels().includes('Rename'), 'one item: Rename is offered');
+  menuItem('Delete').click();
+  await settle();
+  assert.deepEqual(deletes(), ['d.txt']);
+  assert.deepEqual(sel(), ['a.txt', 'b.txt'], 'still selected after acting on another row');
+  assert.ok(!$main.querySelector('.ctx'), 'the mark goes with the menu');
+});
+
+test('a partial failure keeps the failed items selected and counts them', async () => {
+  await reset();
+  backend.fail.set('b.txt', 'b.txt is read only');
+  document.querySelector('[data-bar="more"]').click();
+  menuItem('Select').click(); // touch select mode, as on a phone
+  for (const p of ['a.txt', 'b.txt', 'c.txt']) click(row(p));
+  $main.querySelector('.selbar [data-op="delete"], .selbar [data-act="delete"]').click();
+  await settle();
+  assert.deepEqual(deletes(), ['a.txt', 'b.txt', 'c.txt'], 'each item is tried');
+  assert.deepEqual(rows().map((r) => r.dataset.path), ['Docs', 'Many', 'Photos', 'b.txt', 'd.txt']);
+  assert.deepEqual(sel(), ['b.txt'], 'the failed one stays selected');
+  const t = [...document.querySelectorAll('sol-toast .toast')].map((x) => x.textContent).join(' | ');
+  assert.ok(/Deleted 2 of 3; 1 item failed.*read only/.test(t), t);
+  assert.ok(/Moved 2 items to Trash/.test(t), t);
+});
+
+test('a marquee on empty space selects the rows it touches; the click that ends it does not clear', async () => {
+  await reset();
+  const list = $main.querySelector('sol-list.files');
+  const lr = list.getBoundingClientRect();
+  const x = lr.left + 40, y0 = lr.bottom + 20;
+  assert.ok(y0 < $main.getBoundingClientRect().bottom, 'there is empty space under the list');
+  ptr($main, 'pointerdown', x, y0);
+  ptr($main, 'pointermove', x + 30, y0 - 10);
+  const cr = row('c.txt').getBoundingClientRect();
+  ptr($main, 'pointermove', x + 60, cr.top + 4);
+  assert.ok(document.querySelector('.marquee'), 'the marquee is drawn');
+  assert.deepEqual(sel(), ['c.txt', 'd.txt']);
+  ptr($main, 'pointerup', x + 60, cr.top + 4, { buttons: 0 });
+  click($main);
+  assert.ok(!document.querySelector('.marquee'));
+  assert.deepEqual(sel(), ['c.txt', 'd.txt'], 'the drag-ending click is swallowed');
+  click($main);
+  assert.deepEqual(sel(), [], 'a plain click on empty space clears the selection');
+  // Ctrl adds the marquee to what is selected.
+  click(row('Docs'), { ctrlKey: true });
+  ptr($main, 'pointerdown', x, y0, { ctrlKey: true });
+  ptr($main, 'pointermove', x + 60, row('d.txt').getBoundingClientRect().top + 4, { ctrlKey: true });
+  ptr($main, 'pointerup', x + 60, 0, { buttons: 0 });
+  assert.deepEqual(sel(), ['Docs', 'd.txt']);
+});
+
+test('a marquee scrolls the list at the edge and keeps selecting', async () => {
+  await reset('#/Many');
+  await settle();
+  assert.equal(rows().length, 60);
+  const mr = $main.getBoundingClientRect();
+  const first = row('Many/f00.txt').getBoundingClientRect();
+  const x = mr.left + 4; // the page margin left of the list is empty space
+  assert.ok(x < first.left, 'empty margin');
+  $main.scrollTop = 0;
+  ptr($main, 'pointerdown', x, first.top + 2);
+  ptr($main, 'pointermove', first.left + 40, first.top + 30);
+  ptr($main, 'pointermove', first.left + 40, Math.min(mr.bottom, innerHeight) - 2);
+  const visible = sel().length;
+  await wait(600);
+  ptr($main, 'pointerup', first.left + 40, Math.min(mr.bottom, innerHeight) - 2, { buttons: 0 });
+  assert.ok($main.scrollTop > 100, 'scrolled: ' + $main.scrollTop);
+  assert.ok(sel().length > visible, `selection grew while scrolling (${visible} -> ${sel().length})`);
+  assert.equal(sel()[0], 'Many/f00.txt');
+  click($main);
+  location.hash = '#/';
+  await settle();
+});
+
+test('keyboard: arrows move, Shift extends, Space toggles, Ctrl+A, menu key, Escape', async () => {
+  await reset();
+  row('a.txt').focus();
+  key(document.activeElement, 'ArrowDown');
+  assert.equal(document.activeElement.dataset.path, 'b.txt');
+  key(document.activeElement, 'ArrowDown', { shiftKey: true });
+  assert.equal(document.activeElement.dataset.path, 'c.txt');
+  assert.deepEqual(sel(), ['b.txt', 'c.txt']);
+  key(document.activeElement, ' ');
+  assert.deepEqual(sel(), ['b.txt'], 'Space toggles the focused row');
+  key(document.activeElement, 'F10', { shiftKey: true });
+  assert.ok(menu(), 'Shift+F10 opens the menu');
+  assert.ok(menuLabels().includes('Rename'), 'c.txt is outside the selection: its own menu');
+  key(document.activeElement, 'Escape');
+  assert.ok(!menu(), 'Escape closes the menu first');
+  assert.equal(document.activeElement.dataset.path, 'c.txt', 'focus comes back to the row');
+  assert.deepEqual(sel(), ['b.txt'], 'the selection is still there');
+  key(document.activeElement, 'a', { ctrlKey: true });
+  assert.deepEqual(sel(), ['Docs', 'Many', 'Photos', 'a.txt', 'b.txt', 'c.txt', 'd.txt']);
+  key(document.activeElement, 'ContextMenu');
+  assert.ok(menuLabels().includes('Delete') && !menuLabels().includes('Rename'), 'the menu key on a selected row: the selection menu');
+  key(document.activeElement, 'Escape');
+  key(document.activeElement, 'Escape');
+  assert.deepEqual(sel(), [], 'a second Escape clears the selection');
+  assert.equal(document.activeElement.dataset.path, 'c.txt', 'and focus stays on the row');
+  key(document.activeElement, 'Enter');
+  assert.equal(document.querySelectorAll('.viewer').length, 1, 'Enter opens the file once');
+  key(document.body, 'Escape');
+});
+
+test('the overflow button and a long press offer the same actions as right-click', async () => {
+  await reset();
+  click(row('a.txt'), { ctrlKey: true });
+  click(row('b.txt'), { ctrlKey: true });
+  rightClick(row('a.txt'));
+  const ctx = menuLabels().filter((l) => l !== 'Select');
+  key(document.activeElement, 'Escape');
+  document.querySelector('[data-bar="more"]').click();
+  const more = menuLabels();
+  for (const l of ctx) assert.ok(more.includes(l), `overflow menu has ${l}: ${more}`);
+  key(document.activeElement, 'Escape');
+  const r = row('b.txt').getBoundingClientRect();
+  row('b.txt').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 5, isPrimary: true }));
+  await wait(600);
+  assert.deepEqual(menuLabels().filter((l) => l !== 'Select'), ctx, 'long press: same items');
+  row('b.txt').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + 20, clientY: r.top + 5 }));
+  key(document.activeElement, 'Escape');
+  // A finger's next tap starts with a touch pointerdown, which ends the long press for the kit.
+  $main.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: 1, clientY: 1 }));
+  $main.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: 1, clientY: 1 }));
+  assert.deepEqual(sel(), ['a.txt', 'b.txt']);
+});
+
+test('touch select mode: taps toggle, folders do not open, Done leaves', async () => {
+  await reset();
+  document.querySelector('[data-bar="more"]').click();
+  menuItem('Select').click();
+  assert.ok($main.querySelector('input.pick'), 'checkboxes are visible');
+  click(row('a.txt'));
+  assert.deepEqual(sel(), ['a.txt'], 'a tap selects');
+  click(row('Docs'));
+  assert.deepEqual(sel(), ['Docs', 'a.txt']);
+  assert.equal(location.hash, '#/', 'tapping a folder in select mode selects it');
+  click(row('a.txt'));
+  assert.deepEqual(sel(), ['Docs']);
+  document.querySelector('[data-bar="done"]').click();
+  assert.ok(!$main.querySelector('input.pick') && sel().length === 0);
+});
+
+test('rerenders do not add listeners: one Ctrl-click is one toggle', async () => {
+  await reset();
+  for (let i = 0; i < 6; i++) { document.querySelector('[data-bar="grid"]').click(); document.querySelector('[data-bar="list"]').click(); }
+  click(row('a.txt'), { ctrlKey: true });
+  assert.deepEqual(sel(), ['a.txt']);
+  rightClick(row('a.txt'));
+  assert.equal(document.querySelectorAll('body > .menu').length, 1, 'one menu');
+  key(document.activeElement, 'Escape');
+});
+
+test('grid: arrows move by tile and by row; selection works the same', async () => {
+  await reset();
+  document.querySelector('[data-bar="grid"]').click();
+  const tiles = rows();
+  const top0 = tiles[0].getBoundingClientRect().top;
+  const cols = tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top0) < 2).length;
+  tiles[0].focus();
+  key(document.activeElement, 'ArrowRight');
+  assert.equal(document.activeElement.dataset.path, tiles[1].dataset.path);
+  if (cols < tiles.length) {
+    key(document.activeElement, 'ArrowDown');
+    assert.equal(document.activeElement.dataset.path, tiles[Math.min(1 + cols, tiles.length - 1)].dataset.path, `down one row of ${cols}`);
+  }
+  click(row('a.txt'), { ctrlKey: true });
+  click(row('c.txt'), { shiftKey: true });
+  assert.deepEqual(sel(), ['a.txt', 'b.txt', 'c.txt']);
+  document.querySelector('[data-bar="list"]').click();
+  click($main);
+});

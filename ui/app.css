@@ -11,6 +11,7 @@
 /* The page title (.large-title) is shown by the kit's bar; .head only carries it. */
 .head { display: none; }
 .search { width: 14rem; flex: none; }
+@media (max-width: 1100px) { .search { width: 9rem; } }
 .searchrow { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); }
 .searchrow .search { flex: 1; width: auto; }
 .pill { display: inline-flex; align-items: center; gap: var(--space-2); padding: 2px var(--space-3); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--label-2); font-size: var(--fs-footnote); text-decoration: none; white-space: nowrap; }
@@ -53,9 +54,23 @@ sol-list.files > [data-item] { gap: var(--space-3); min-height: 44px; --sep-inse
 .tile .pick { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1; }
 
 /* selection bar: floats above the content (above the tab bar on phones) */
-.selbar { position: fixed; z-index: 20; bottom: var(--space-4); left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); translate: -50% 0; display: flex; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-pill); box-shadow: var(--shadow-float), inset 0 0 0 var(--hairline) var(--glass-edge); animation: sol-drop var(--dur-sheet) var(--ease-spring) reverse; }
+.selbar { position: fixed; z-index: 20; bottom: var(--space-4); left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); translate: -50% 0; display: flex; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-pill); box-shadow: var(--shadow-float), inset 0 0 0 var(--hairline) var(--glass-edge); }
+.selbar.enter { animation: sol-drop var(--dur-sheet) var(--ease-spring) reverse; }
+/* room under the last row for the floating bar */
+sol-app-shell > main.has-selbar { padding-bottom: calc(var(--space-8) + 64px); }
 .selbar button { border-radius: var(--radius-pill); padding: 0 var(--space-3); }
 .selbar sol-icon { --size: 18px; }
+
+/* selection: count and clear in the bar, the rows a menu acts on, the marquee */
+.selcount { align-self: center; padding: 0 var(--space-2) 0 var(--space-3); font-size: var(--fs-subhead); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.selbar .selclear { padding: 0; width: var(--control-h); }
+sol-list.files > [data-item].ctx:not(.sel) { box-shadow: inset 0 0 0 2px var(--tint); border-radius: var(--radius-control); }
+.tile.ctx:not(.sel) .art { box-shadow: 0 0 0 2px var(--tint); }
+.tile[aria-selected="true"] .title { color: var(--tint-text); }
+.tile:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+.marquee { position: fixed; z-index: 30; pointer-events: none; background: color-mix(in srgb, var(--tint) 14%, transparent); border: 1px solid var(--tint); border-radius: 2px; }
+.marqueeing, .marqueeing * { -webkit-user-select: none; user-select: none; cursor: default; }
+.pick { width: 20px; height: 20px; accent-color: var(--tint); }
 
 #dropveil { position: fixed; inset: 0; z-index: 250; background: var(--scrim); display: grid; place-items: center; pointer-events: none; }
 #dropveil > div { background: var(--glass); backdrop-filter: var(--glass-filter); border: 2px dashed var(--tint); border-radius: var(--radius-sheet); padding: var(--space-7); text-align: center; }
@@ -89,6 +104,8 @@ sol-dialog > dialog { width: min(32rem, calc(100vw - 1rem)); }
   .selbar { left: var(--space-3); right: var(--space-3); translate: none; bottom: calc(var(--tab-h) + var(--safe-bottom) + var(--space-2)); justify-content: space-around; }
   .selbar button { flex-direction: column; gap: 2px; min-height: 48px; font-size: 10px; padding: 0 var(--space-2); }
   .selbar sol-icon { --size: 22px; }
+  .selcount, .selbar .selclear { display: none; } /* the bar's title says the count, Done leaves */
+  sol-app-shell > main.has-selbar { padding-bottom: calc(var(--tab-h) + var(--safe-bottom) + 80px); }
 }
 
 

@@ -3,11 +3,11 @@
 <title>running</title>
 <script type="importmap">{"imports": {"/sol.js": "/sdk/js/sol.js"}}</script>
 <link rel="stylesheet" href="/ui/kit/tokens.css">
-<link rel="stylesheet" href="/apps/files/ui/app.css">
+<link rel="stylesheet" href="/apps/app/ui/app.css">
 <body>
 <h1 id="summary">running</h1>
 <ul id="results"></ul>
 <script type="module">
 import { run } from '../../../ui/kit/testing.js';
-run(() => Promise.all([import('./viewer.test.js'), import('./send.test.js'), import('./trash.test.js')]));
+run(() => Promise.all([import('./viewer.test.js'), import('./send.test.js'), import('./trash.test.js'), import('./select.test.js')]));
 </script>
