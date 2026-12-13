@@ -228,15 +228,23 @@ function entryActions(es) {
   ].filter(Boolean);
 }
 
+/** The bar shows at most four actions (Move, Copy and Delete first); the rest sit under More. */
+function barSplit(es) {
+  const all = entryActions(es);
+  if (all.length <= 4) return { shown: all, rest: [] };
+  const keep = ['move', 'copy', 'delete'];
+  return { shown: all.filter((a) => keep.includes(a.act)), rest: all.filter((a) => !keep.includes(a.act)) };
+}
 let barShown = false; // the bar animates in only when it appears, not on every rerender
 // The selection bar: what can be done with the selection, its count and a way to clear it. It
 // shows for any selection (Ctrl/Shift clicks, a marquee, the keyboard or touch select mode).
 function selBar() {
   const es = selected();
   if (!es.length) return '';
-  return html`<div class="selbar glass ${barShown ? '' : 'enter'}" role="toolbar" aria-label="Selection">
+  return html`<div class="selbar ${barShown ? '' : 'enter'}" role="toolbar" aria-label="Selection">
     <span class="selcount" aria-live="polite">${es.length} selected</span>
-    ${entryActions(es).map((a) => html`<button type="button" class="${a.danger ? 'danger' : 'ghost'}" data-op="${a.act}"><sol-icon name="${a.icon}"></sol-icon><span>${a.label}</span></button>`)}
+    ${barSplit(es).shown.map((a) => html`<button type="button" class="${a.danger ? 'danger' : 'ghost'}" data-op="${a.act}"><sol-icon name="${a.icon}"></sol-icon><span>${a.label}</span></button>`)}
+    ${barSplit(es).rest.length ? html`<button type="button" class="ghost" data-op="more" aria-haspopup="menu" aria-label="More actions"><sol-icon name="more"></sol-icon><span>More</span></button>` : ''}
     <button type="button" class="ghost icon-btn selclear" data-op="clear" aria-label="Clear selection" title="Clear selection (Esc)"><sol-icon name="close"></sol-icon></button></div>`;
 }
 
@@ -923,7 +931,10 @@ $main.addEventListener('click', (ev) => {
   }
   const op = ev.target.closest('.selbar [data-op]');
   if (op) {
-    if (op.dataset.op === 'clear') actions.clear(); else runOp(op.dataset.op, selected());
+    const es = selected();
+    if (op.dataset.op === 'clear') actions.clear();
+    else if (op.dataset.op === 'more') showMenu(barSplit(es).rest.map((a) => ({ label: a.label, icon: a.icon, onSelect: () => runOp(a.act, es) })), { anchor: op, placement: 'top-end' });
+    else runOp(op.dataset.op, es);
     return;
   }
   if (ev.target.closest('a, button, input, select, label')) return;

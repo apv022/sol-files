@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>frame</title>
+<script type="importmap">{"imports": {"/sol.js": "./fakesol.js", "/kit/kit.js": "/ui/kit/kit.js"}}</script>
+<link rel="stylesheet" href="/ui/kit/tokens.css">
+<link rel="stylesheet" href="/ui/kit/kit.css">
+<link rel="stylesheet" href="../../ui/app.css">
+<body>
+<sol-app-shell id="shell" heading="Files">
+  <nav slot="nav">
+    <a class="nav-item" href="#/" data-id="files">My files</a>
+    <a class="nav-item" href="#!conflicts" data-id="conflicts">Conflicts<span class="badge tint" id="conflict-count" hidden></span></a>
+  </nav>
+  <main id="main"></main>
+</sol-app-shell>
+<input type="file" id="picker" multiple hidden aria-hidden="true">
+<div id="dropveil" hidden></div>
+<script type="module">
+// The real app on synthetic long names, for the 320px layout checks in quiet.test.js.
+addEventListener('error', (e) => { window.frameError = e.message; });
+addEventListener('unhandledrejection', (e) => { window.frameError = String(e.reason); });
+import { backend } from '/sol.js';
+const long = 'Supercalifragilisticexpialidocious'.repeat(3);
+backend.reset(['Docs/', long + '.txt', 'x'.repeat(90) + '.md', 'Report ' + long + ' final final final.pdf', 'b.txt']);
+localStorage.clear();
+location.hash = '#/';
+await import('../../ui/app.js');
+setTimeout(() => { window.frameReady = true; }, 300);
+</script>

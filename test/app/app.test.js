@@ -258,3 +258,40 @@ test('grid: arrows move by tile and by row; selection works the same', async () 
   document.querySelector('[data-bar="list"]').click();
   click($main);
 });
+
+// ---- quiet layout: the bulk bar exists only while something is selected; no sideways overflow ----
+
+for (const width of [320, 360]) {
+  test(`quiet files at ${width}px: bulk bar hidden with no selection, shown with one, long names do not overflow`, async () => {
+    const f = document.createElement('iframe');
+    f.style.cssText = `width:${width}px;height:700px;border:0;position:absolute;left:0;top:0;visibility:hidden`;
+    f.src = 'frame.html';
+    document.body.append(f);
+    for (let i = 0; i < 100 && !f.contentWindow.frameReady; i++) await wait(50);
+    assert.ok(f.contentWindow.frameReady, 'frame loaded');
+    const d = f.contentDocument, w = f.contentWindow, main = d.getElementById('main');
+    for (let i = 0; i < 60 && !main.querySelector('[data-item]'); i++) await wait(50);
+    const over = () => Math.max(0, d.documentElement.scrollWidth - width, main.scrollWidth - main.clientWidth);
+    const items = () => [...main.querySelectorAll('[data-item][data-path]')];
+    assert.equal(items().length, 5, 'rows drawn: ' + items().length + ' ' + (w.frameError || main.innerHTML.slice(0, 100)));
+    assert.equal(main.querySelector('.selbar'), null, 'no selection: no bulk bar');
+    assert.equal(over(), 0, 'rest: no overflow');
+    const long = items().find((r) => r.dataset.path.length > 100);
+    long.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+    await wait(60);
+    const bar = main.querySelector('.selbar');
+    assert.ok(bar, 'one selected: the bar shows');
+    assert.ok(bar.querySelector('.selcount').textContent.includes('1 selected'));
+    assert.equal(main.querySelectorAll('.selbar').length, 1, 'exactly one bar');
+    assert.ok(bar.getBoundingClientRect().right <= width + 1, 'the bar fits the width');
+    const shown = [...bar.querySelectorAll('button')].filter((b) => w.getComputedStyle(b).display !== 'none');
+    assert.ok(shown.every((b) => b.getBoundingClientRect().right <= width + 1 && b.getBoundingClientRect().left >= -1), 'every bar button is on screen');
+    assert.ok(bar.querySelector('[data-op="more"]') && bar.querySelectorAll('[data-op]:not([data-op="clear"])').length <= 4, 'at most four actions, the rest under More');
+    assert.equal(over(), 0, 'selected: no overflow');
+    assert.ok(w.getComputedStyle(bar).borderRadius === '0px' && !/blur/.test(w.getComputedStyle(bar).backdropFilter || ''), 'flat bar, no glass');
+    d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await wait(60);
+    assert.equal(main.querySelector('.selbar'), null, 'Escape clears the selection and the bar');
+    f.remove();
+  });
+}
