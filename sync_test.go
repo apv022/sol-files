@@ -231,6 +231,7 @@ func TestThemeFilesSync(t *testing.T) {
 	a.write(t, ".sol/themes/paper.css", "/* @theme Paper */")
 	a.write(t, ".sol/theme", "paper\n")
 	a.write(t, ".sol/theme-settings.json", "{}")
+	a.write(t, ".sol/appearance.json", `{"scheme":"dark"}`)
 	a.write(t, ".sol/themes/notes.txt", "x")
 	a.write(t, ".sol/themes/Bad Name.css", "x")
 	waitFor(t, "b has the theme", func() bool {
@@ -241,7 +242,7 @@ func TestThemeFilesSync(t *testing.T) {
 	a.settle(t)
 	b.settle(t)
 	got := strings.Join(b.files(), ",")
-	if got != ".sol/theme,.sol/themes/paper.css" {
+	if got != ".sol/appearance.json,.sol/theme,.sol/themes/paper.css" {
 		t.Fatalf("synced files: %s", got)
 	}
 }

@@ -1,5 +1,7 @@
 # TASKS.md
 
+Beta 9 syncs only .sol/appearance.json beside existing theme files. Device-local theme-settings.json stays excluded. TestThemeFilesSync and paired daemon TestPortableAppearance cover the boundary.
+
 Open work for this repo. Canonical with AGENTS.md: read both first. Work on the default branch,
 keep this list current in the same commit as the work, and delete a task when it is done.
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,

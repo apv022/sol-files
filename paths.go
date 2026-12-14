@@ -61,7 +61,7 @@ func ValidatePath(p string, allowRoot bool) error {
 // person's devices: the active theme's name and the person's own theme files (design/UI.md
 // "Themes"). Everything else under ".sol" is device state and never leaves the folder.
 func syncedSol(p string) bool {
-	if p == ".sol/theme" {
+	if p == ".sol/theme" || p == ".sol/appearance.json" {
 		return true
 	}
 	n, ok := strings.CutPrefix(p, ".sol/themes/")
