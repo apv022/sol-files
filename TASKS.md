@@ -9,6 +9,10 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Android: file preview actions clipped at the bottom
+
+- [ ] **Physical phone repro (APV, 2026-12-14):** Open an HTML file in Files to show the source preview. The bottom action row extends off-screen after Rename, and a horizontal swipe does not reach the remaining actions. Check whether long source lines are widening the preview or whether the toolbar itself clips. Keep preview scrolling separate, fit the toolbar within the viewport and make every action reachable (use a More menu if needed). Verify on Android WebView with long HTML lines, a narrow screen, and larger text; the system gesture area must not cover controls.
+
 ## Beta 9: user-owned artifacts and folder shortcuts
 
 - [ ] Raygent artifacts: files.write exclusive create + url done (see README "files.write"); the
