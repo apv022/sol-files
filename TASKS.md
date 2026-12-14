@@ -30,8 +30,15 @@ two people keep both (conflict copy).
 - [ ] Share UI is folder-only. A single file or Notes document stays in sync only inside a shared
   folder; single-file sharing needs a design decision. No per-share "latest version available"
   indicator or offline/reconnect wording in the UI yet.
-- [ ] Real devices: pair two different Sol identities (not two devices of one), share a folder
-  read-only, update, reopen, revoke; then write mode. memsol is not the real transport.
+- **Real daemons, two identities: passed (2026-12-13, commit with this note, after `fdd234f`).**
+  `scripts/share-two-identities.sh` runs two disposable Sol daemons (Sol `f478859` with this
+  checkout through an out-of-tree go.work; loopback clearnet, temp HOMEs, both stopped after):
+  Alice and Bob paired as contacts; Alice shares Project read-only; Bob lists it and reads
+  version one; Alice writes version two and Bob reads it without a Send (Received empty); Bob's
+  write is refused and nothing changed; after unshare Bob does not get version three. 7/7 PASS,
+  twice. Run: `SOL=/path/to/sol sh scripts/share-two-identities.sh`.
+- [ ] Real devices on separate networks: the same flow on two people's phones/laptops, then
+  write mode with concurrent edits (expect a conflict copy, nothing lost).
 
 ## Files · quiet UI: phone check pending
 
