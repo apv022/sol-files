@@ -223,8 +223,8 @@ function entryActions(es) {
     one && one.type === 'file' && !one.virtual && canShareApp() && { act: 'shareapp', icon: 'upload', label: 'Share to another app…' },
     one && w && { act: 'rename', icon: 'edit', label: 'Rename' },
     one && hasVersions(one) && { act: 'versions', icon: 'clock', label: 'Versions' },
-    one && one.type === 'dir' && w && !one.path.startsWith('Shared/') && { act: 'share', icon: 'share', label: 'Share' },
-    sendable(es) && { act: 'send', icon: 'send', label: 'Send to…' },
+    one && one.type === 'dir' && w && !one.path.startsWith('Shared/') && { act: 'share', icon: 'share', label: 'Share folder (stays in sync)…' },
+    sendable(es) && { act: 'send', icon: 'send', label: 'Send a copy…' },
     w && { act: 'move', icon: 'folder', label: 'Move' },
     !es.some((e) => e.virtual) && { act: 'copy', icon: 'copy', label: 'Copy' },
     w && { act: 'delete', icon: 'trash', label: 'Delete', danger: true },
@@ -289,7 +289,7 @@ const barMenus = {
       { label: state.view === 'list' ? 'View as grid' : 'View as list', icon: state.view === 'list' ? 'grid' : 'list', onSelect: () => actions.view() },
       mine && { separator: true },
       mine && { label: here.kept ? 'Make online only' : 'Keep on this device', icon: here.kept ? 'globe' : 'download', onSelect: () => actions.keep() },
-      mine && !here.read_only && !state.route.path.startsWith('Shared/') && { label: 'Share folder', icon: 'share', onSelect: () => shareSheet(state.route.path) },
+      mine && !here.read_only && !state.route.path.startsWith('Shared/') && { label: 'Share folder (stays in sync)…', icon: 'share', onSelect: () => shareSheet(state.route.path) },
     ].filter(Boolean), { anchor: el, placement: 'bottom-end' });
   },
 };
@@ -522,7 +522,8 @@ async function shareSheet(path) {
   const current = new Map(); // person id -> mode
   for (const s of shared.by_me) if (s.path === path) for (const p of s.people) current.set(p.id, s.mode);
   const d = dialog('Share ' + path.split('/').pop(), html`
-    <p class="muted">People you share with see this folder on their devices, under Shared.</p>
+    <p class="muted">Sharing keeps this folder in sync: people you choose see it under Shared and always get your latest version. Can view is read only; Can edit lets their changes come back to you, and if you both change a file at once, both versions are kept. Removing access stops future updates; copies they already kept stay with them. To hand over a one-off copy instead, use Send a copy.</p>
+    <p class="has-access" aria-live="polite">${[...current].length ? 'Has access: ' + ppl.filter((p) => current.has(p.id)).map((p) => (p.petname || p.name) + ' (' + (current.get(p.id) === 'write' ? 'can edit' : 'can view') + ')').join(', ') : 'No one has access yet.'}</p>
     ${ppl.length === 0 ? html`<div class="empty"><sol-icon name="people"></sol-icon><h3>No one to share with</h3><p>Pair with someone in Sol first.</p></div>` :
       ppl.map((p) => html`<div class="person"><sol-avatar name="${p.name}" id="${p.id}" ${raw(p.online ? 'online' : '')}></sol-avatar>
         <div class="grow"><div class="title">${p.name}</div><small>${p.petname}</small></div>
@@ -547,7 +548,7 @@ async function shareSheet(path) {
   });
 }
 
-/** "Send to…": pick a contact, add a note, send these files (a copy goes to their Files). */
+/** "Send a copy…": pick a contact, add a note, send these files (a copy goes to their Files). */
 async function sendSheet(es) {
   let ppl;
   try { ppl = orderPeople(await people()); } catch (e) { return fail(e); }
@@ -590,7 +591,7 @@ function undoToast(message, undo) {
 
 const viewerActions = [
   { act: 'download', icon: 'download', label: 'Download' },
-  { act: 'send', icon: 'send', label: 'Send to…', when: (e) => sendable([e]) },
+  { act: 'send', icon: 'send', label: 'Send a copy…', when: (e) => sendable([e]) },
   { act: 'shareapp', icon: 'upload', label: 'Share to another app…', when: (e) => !e.virtual && canShareApp() },
   { act: 'share', icon: 'share', label: 'Share', when: () => canShareFiles() && !canShareApp() },
   { act: 'rename', icon: 'edit', label: 'Rename', when: (e) => writable([e]) },

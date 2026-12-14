@@ -79,7 +79,7 @@ test('Share to another app… shows only on Android for one file, vets it, then 
     await reset();
     rightClick(row('a.txt'));
     await wait(40);
-    assert.ok(menuLabels().includes('Download') && menuLabels().includes('Share to another app…') && menuLabels().includes('Send to…'), 'android: ' + menuLabels());
+    assert.ok(menuLabels().includes('Download') && menuLabels().includes('Share to another app…') && menuLabels().includes('Send a copy…'), 'android: ' + menuLabels());
     menuItem('Share to another app…').click();
     await wait(80);
     assert.equal(backend.calls.filter((c) => c.action === 'files.share_app').map((c) => c.args.path).join(), 'a.txt');
@@ -364,7 +364,7 @@ for (const [width, zoom] of [[320, 1], [360, 1], [320, 1.6]]) {
     await wait(60);
     main.querySelector('.selbar [data-op="send"], .selbar [data-op="more"]').click();
     await wait(60);
-    const mi = [...d.querySelectorAll('.menu [role="menuitem"]')].find((b) => b.textContent.trim() === 'Send to…');
+    const mi = [...d.querySelectorAll('.menu [role="menuitem"]')].find((b) => b.textContent.trim() === 'Send a copy…');
     if (mi) mi.click();
     await wait(700); // the sheet's entrance animation
     const dlg = d.querySelector('sol-dialog dialog');
@@ -398,3 +398,23 @@ for (const [width, zoom] of [[320, 1], [360, 1], [320, 1.6]]) {
     f.remove();
   });
 }
+
+test('Share (stays in sync) is separate from Send a copy and shows who has access', async () => {
+  await reset();
+  backend.people = [{ id: 'p2', name: 'Bob', petname: 'Bobby', online: true }, { id: 'p3', name: 'Cy <i>', petname: '', online: false }];
+  backend.shared = [{ id: 's1', path: 'Docs', mode: 'read', people: [{ id: 'p2', name: 'Bob' }] }];
+  rightClick(row('Docs'));
+  await wait(60);
+  assert.ok(menuLabels().includes('Share folder (stays in sync)…'), menuLabels().join('|'));
+  assert.ok(!menuLabels().includes('Send a copy…'), 'a folder cannot be sent as a copy');
+  menuItem('Share folder (stays in sync)…').click();
+  await wait(300);
+  const dlg = document.querySelector('sol-dialog dialog');
+  assert.ok(/stays in sync|keeps this folder in sync/.test(dlg.textContent) && /Send a copy/.test(dlg.textContent), 'explains sync versus copy');
+  assert.equal(dlg.querySelector('.has-access').textContent.trim(), 'Has access: Bobby (can view)');
+  assert.ok(!dlg.querySelector('i'), 'names are escaped');
+  dlg.querySelector('[data-no]').click();
+  await wait(100);
+  backend.shared = [];
+  backend.people = [];
+});

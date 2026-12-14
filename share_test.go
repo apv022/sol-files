@@ -2,11 +2,13 @@ package files
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apv022/sol/sdk/go/sol"
 )
@@ -193,4 +195,124 @@ func TestShareOverlapAndPeople(t *testing.T) {
 	if _, code := alice.act(t, "files.unshare", map[string]any{"path": "A/B"}, false); code != http.StatusNotFound {
 		t.Fatalf("unshare unshared: %d", code)
 	}
+}
+
+// A read-only share between two different people (Alice and Bob are separate identities in
+// memsol, paired): Bob opens the shared file, Alice updates it, Bob reopens and gets the new
+// version with no new Send, Bob cannot write, and revoking stops everything after that.
+func TestReadOnlyShareLifecycleTwoIdentities(t *testing.T) {
+	w := newWorld()
+	alice := startNode(t, w.a1, nil)
+	bob := startNode(t, w.b1, nil)
+	alice.write(t, "Plans/trip.md", "v1 draft")
+	alice.write(t, "Private/diary.md", "mine")
+	alice.settle(t)
+
+	alice.must(t, "files.share", map[string]any{"path": "Plans", "people": []string{"bob"}, "mode": "read"})
+	// Who has access, on both sides.
+	by := alice.must(t, "files.shared", map[string]any{})["by_me"].([]any)[0].(map[string]any)
+	ppl := by["people"].([]any)
+	if by["mode"] != "read" || len(ppl) != 1 || ppl[0].(map[string]any)["id"] != w.bob.ID {
+		t.Fatalf("by_me: %v", by)
+	}
+	waitFor(t, "bob sees the file", func() bool { return strings.Join(bob.list(t, "Shared/alice/Plans"), ",") == "trip.md" })
+	wm := bob.must(t, "files.shared", map[string]any{})["with_me"].([]any)[0].(map[string]any)
+	if wm["owner"] != w.alice.ID || wm["mode"] != "read" {
+		t.Fatalf("with_me: %v", wm)
+	}
+	stat1 := bob.must(t, "files.stat", map[string]any{"path": "Shared/alice/Plans/trip.md"})
+	open := func() string {
+		rec := rawGet(t, bob, "Shared/alice/Plans/trip.md", "", true)
+		b, _ := io.ReadAll(rec.Body)
+		if rec.Code != 200 {
+			return fmt.Sprintf("status %d", rec.Code)
+		}
+		return string(b)
+	}
+	if got := open(); got != "v1 draft" {
+		t.Fatalf("first open: %q", got)
+	}
+
+	// Alice updates; Bob reopens the same item (no Send, nothing kept on disk) and gets v2.
+	alice.must(t, "files.write", map[string]any{"path": "Plans/trip.md", "text": "v2 final"})
+	waitFor(t, "bob sees the new version", func() bool { return open() == "v2 final" })
+	stat2 := bob.must(t, "files.stat", map[string]any{"path": "Shared/alice/Plans/trip.md"})
+	if stat1["blob"] == stat2["blob"] {
+		t.Fatal("the shared item still points at the old blob")
+	}
+	if len(bob.files()) != 0 {
+		t.Fatalf("online-only share wrote to Bob's disk: %v", bob.files())
+	}
+	if n := len(bob.must(t, "files.received", map[string]any{})["received"].([]any)); n != 0 {
+		t.Fatalf("a share is not a Send: %d received", n)
+	}
+
+	// Read only: every write path is refused, and Alice's file is untouched.
+	for name, args := range map[string]map[string]any{
+		"files.write":  {"path": "Shared/alice/Plans/trip.md", "text": "bob edit"},
+		"files.delete": {"paths": []string{"Shared/alice/Plans/trip.md"}},
+		"files.move":   {"from": "Shared/alice/Plans/trip.md", "to": "Shared/alice/Plans/x.md"},
+	} {
+		if _, code := bob.act(t, name, args, false); code != http.StatusForbidden {
+			t.Fatalf("%s into a read-only share: %d", name, code)
+		}
+	}
+	bob.settle(t)
+	if !alice.has("Plans/trip.md", "v2 final") {
+		t.Fatal("Alice's file changed")
+	}
+	// The rest of Alice's folder is not reachable.
+	st := alice.must(t, "files.stat", map[string]any{"path": "Private/diary.md"})
+	if _, err := w.b1.Client(appID).GetBlob(context.Background(), st["blob"].(string), sol.BlobOptions{From: w.alice.ID}); err == nil {
+		t.Fatal("bob fetched an unshared blob")
+	}
+
+	// Revoke: the share disappears and a later version is not reachable.
+	alice.must(t, "files.unshare", map[string]any{"path": "Plans", "people": []string{"bob"}})
+	waitFor(t, "share gone", func() bool { return len(bob.list(t, "")) == 0 })
+	if left := alice.must(t, "files.shared", map[string]any{})["by_me"].([]any); len(left) != 0 && len(left[0].(map[string]any)["people"].([]any)) != 0 {
+		t.Fatalf("access still listed: %v", left)
+	}
+	alice.must(t, "files.write", map[string]any{"path": "Plans/trip.md", "text": "v3 secret"})
+	alice.settle(t)
+	bob.settle(t)
+	if got := open(); got == "v3 secret" {
+		t.Fatal("revoked peer got a later version")
+	}
+	st3 := alice.must(t, "files.stat", map[string]any{"path": "Plans/trip.md"})
+	if _, err := w.b1.Client(appID).GetBlob(context.Background(), st3["blob"].(string), sol.BlobOptions{From: w.alice.ID}); err == nil {
+		t.Fatal("revoked peer fetched a later blob")
+	}
+}
+
+// Edit access: two people saving the same file from the same version keep both (a conflict
+// copy), neither edit is silently dropped.
+func TestWriteShareConcurrentEditsKeepBoth(t *testing.T) {
+	w := newWorld()
+	alice := startNode(t, w.a1, nil)
+	bob := startNode(t, w.b1, nil)
+	alice.write(t, "Docs/plan.md", "base")
+	alice.must(t, "files.share", map[string]any{"path": "Docs", "people": []string{"bob"}, "mode": "write"})
+	bob.must(t, "files.keep", map[string]any{"path": "Shared/alice/Docs", "keep": true})
+	waitFor(t, "bob has it", func() bool { return bob.has("Shared/alice/Docs/plan.md", "base") })
+	alice.settle(t)
+	bob.settle(t)
+
+	bob.api.down.Store(true) // Bob is offline while both edit
+	base := time.Now().Add(-time.Hour).Truncate(time.Second)
+	alice.writeAt(t, "Docs/plan.md", "alice edit", base.Add(2*time.Minute))
+	bob.writeAt(t, "Shared/alice/Docs/plan.md", "bob edit", base.Add(time.Minute))
+	waitFor(t, "alice published", func() bool { return len(treeEntries(t, alice.api.API, w.alice.ID)) >= 3 })
+	bob.api.down.Store(false)
+
+	both := func(n *node, prefix string) bool {
+		var copyName string
+		for _, f := range n.files() {
+			if strings.Contains(f, "plan (conflict") {
+				copyName = f
+			}
+		}
+		return copyName != "" && n.has(prefix+"plan.md", "alice edit") && n.has(copyName, "bob edit")
+	}
+	waitFor(t, "both edits survive on both sides", func() bool { return both(alice, "Docs/") && both(bob, "Shared/alice/Docs/") })
 }

@@ -9,6 +9,7 @@ const now = Date.now();
 export const backend = {
   calls: [],
   fail: new Map(),
+  shared: [], // files.shared by_me
   people: [], // contacts for people()
   offline: false, // files.share_app: the source device is unreachable
   files: new Map(), // path -> {type, size}
@@ -71,6 +72,7 @@ export async function call(action, args = {}) {
       return { path: args.path, name, mime: 'text/csv', size: backend.files.get(args.path).size, ready: true, url: '/raw?path=' + encodeURIComponent(args.path) + '&v=h&download=1' };
     }
     case 'files.trash_restore': return { restored: [] };
+    case 'files.shared': return { with_me: [], by_me: backend.shared };
     case 'files.received': return { received: [] };
     case 'files.sent': return { sent: [] };
     default: throw new FakeError('not_implemented', action + ' is not faked');

@@ -14,19 +14,24 @@ and anything Sol (Codex) must pin or provide.
 
 ## Beta 9 backlog: distinguish sending a copy from sharing a synced file
 
-- [ ] **Offer an ongoing share with a peer.** APV found Send for a document but no discoverable
-  way to share that file so changes stay in sync across people. Verify actual beta 8 peer folder
-  sharing independently; reuse its scoped permissions and sync where possible instead of assuming
-  there is no sharing underneath. For the first useful slice, let a chosen Sol peer accept an
-  ongoing read-only share and reopen the same shared item after the owner updates it, without
-  sending another copy. Make shared items easy to find and show who has access and whether the
-  latest version is available. Define offline/reconnect behavior and revocation (no promise to
-  delete copies they've already kept). Test two distinct Sol identities on device, not two
-  devices of one identity. Record any Sol core dependency before changing its protocol.
-- [ ] Add optional edit access after the read-only path works. Prove offline/reconnect and
-  concurrent saves cannot silently lose edits. A shared Notes document should use the same
-  permission and sync model. Live cursors, character-by-character merging, and public links
-  are separate decisions, not requirements for the first synced share.
+Done, local (not pushed; SHAs in git log): Send dialog row fixed (cause: the recipient row's
+class `pick` collided with the row checkbox's `.pick {width:20px}`; now `.person.peer`) with copy
+saying Send puts a copy in Received after acceptance and does not stay in sync; browser tests at
+320/360px and 1.6x text with long names. files.write `exclusive` + `url`. Folder picker suggests
+documents/downloads. Menus say "Send a copy…" and "Share folder (stays in sync)…"; the share dialog
+explains sync and shows "Has access: …". Sharing audit: folder sharing (files.share/unshare/shared,
+read and write modes) already existed. TestReadOnlyShareLifecycleTwoIdentities (memsol: Alice and
+Bob are separate paired identities) proves read-only share, the peer opens it online-only, the owner
+updates, the peer reopens the new blob with no Send, the peer's write/delete/move are refused (403),
+unshared blobs are unreachable, and after revoke the share is gone and later versions cannot be
+fetched. TestWriteShareConcurrentEditsKeepBoth proves edit access: concurrent edits of one file by
+two people keep both (conflict copy).
+
+- [ ] Share UI is folder-only. A single file or Notes document stays in sync only inside a shared
+  folder; single-file sharing needs a design decision. No per-share "latest version available"
+  indicator or offline/reconnect wording in the UI yet.
+- [ ] Real devices: pair two different Sol identities (not two devices of one), share a folder
+  read-only, update, reopen, revoke; then write mode. memsol is not the real transport.
 
 ## Files · quiet UI: phone check pending
 
