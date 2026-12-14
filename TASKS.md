@@ -5,18 +5,14 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
-## Beta 9: user-owned artifacts, image viewer and gallery
+## Beta 9: user-owned artifacts and folder shortcuts
 
 - [ ] Treat agent-created documents, images and other artifacts saved through Sol Files as
   ordinary user-owned files. See Raygent's artifact task for the caller. Verify a scoped
   `sol do` Files action can save to an allowed destination and return the actual file reference;
   if needed expose a narrow typed save action with collision and permission handling. Use the
   same indexing, on-demand download, sync, previews and explicit sharing as for human-created files.
-- [ ] Add a useful image viewer and gallery view for common images on phone and desktop:
-  thumbnails loaded lazily, open an image full-size, swipe/arrow between images, pinch/zoom and
-  accessible controls. Show offline/unavailable state and fetch the selected online-only original
-  on demand without predownloading an entire folder. A gallery is a view on the same files,
-  not a second photo library or a requirement to move photos.
+- Image viewer and gallery belong to a separate Sol app (see Sol’s roadmap), not Sol Files.
 - [ ] Offer `documents` and `downloads` as convenient defaults or shortcuts, not mandatory
   storage. Follow existing conventions where already established and use lowercase for newly
   suggested folder names. Reuse equivalent user folders; don't rename existing paths or create
