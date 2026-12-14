@@ -256,12 +256,14 @@ func (a *App) Start(ctx context.Context) error {
 		a.cancel()
 		return fmt.Errorf("files: events: %w", err)
 	}
+	// Arm the watcher before walking the tree. Changes between the initial
+	// scan and loop startup must stay queued even on a busy first launch.
+	a.startWatcher()
 	a.refreshPeople(a.ctx)
 	if err := a.initialSync(a.ctx); err != nil {
 		a.logf("files: initial sync: %v", err)
 		a.noteErr(err)
 	}
-	a.startWatcher()
 	a.wg.Add(1)
 	go a.loop(evs)
 	return nil

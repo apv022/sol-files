@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/apv022/sol/sdk/go/sol"
 )
 
 func TestTwoDevicesConverge(t *testing.T) {
@@ -294,4 +296,20 @@ func TestRenameRacingAnIncomingWrite(t *testing.T) {
 	a.settle(t)
 	b.settle(t)
 	stays(t, "Notes stays gone", func() bool { return a.gone("Notes") && b.gone("Notes") })
+}
+
+func TestAppearancePushWithoutWatcher(t *testing.T) {
+	w := newWorld()
+	a := startNode(t, w.a1, func(c *Config) { c.NoWatch = true; c.ScanEvery = time.Hour })
+	b := startNode(t, w.a2, nil)
+	a.write(t, ".sol/theme", "graphite")
+	a.write(t, ".sol/appearance.json", `{"scheme":"light"}`)
+	a.write(t, ".sol/theme-settings.json", `{"wallpaper":"ember"}`)
+	a.app.onEvent(a.app.ctx, sol.Event{Type: sol.EventTheme})
+	waitFor(t, "portable appearance", func() bool {
+		return b.has(".sol/theme", "graphite") && b.has(".sol/appearance.json", `{"scheme":"light"}`)
+	})
+	if _, ok := b.read(".sol/theme-settings.json"); ok {
+		t.Fatal("shared local wallpaper")
+	}
 }

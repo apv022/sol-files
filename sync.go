@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -189,6 +190,14 @@ func (a *App) onLocal(ctx context.Context, p string) {
 // onEvent handles one API event.
 func (a *App) onEvent(ctx context.Context, ev sol.Event) {
 	switch ev.Type {
+	case sol.EventTheme:
+		// Home writes these atomically before broadcasting. Publish promptly even
+		// on scan-only hosts. Never source values from the event or sync wallpaper.
+		for _, path := range []string{".sol/theme", ".sol/appearance.json"} {
+			if st, err := os.Lstat(a.disk(path)); err == nil && st.Mode().IsRegular() {
+				a.onLocal(ctx, path)
+			}
+		}
 	case sol.EventEntry:
 		a.syncFeed(ctx, ev.Entry.Feed)
 	case sol.EventFeed:

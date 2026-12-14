@@ -1,5 +1,7 @@
 # TASKS.md
 
+Linux CI 49226101005 missed initial appearance. Arm the watcher before the initial walk and consume Home theme events on all platforms. Regression disables watching and periodic scans to prove event delivery. make check and 50 race runs of the event regression passed. Paired daemon regression passed 50 race runs each at default and GOMAXPROCS=2.
+
 Beta 9 syncs only .sol/appearance.json beside existing theme files. Device-local theme-settings.json stays excluded. TestThemeFilesSync and paired daemon TestPortableAppearance cover the boundary.
 
 Open work for this repo. Canonical with AGENTS.md: read both first. Work on the default branch,
