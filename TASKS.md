@@ -5,6 +5,27 @@ keep this list current in the same commit as the work, and delete a task when it
 Report on finishing: final SHA, checks run with counts, remaining risks, manual phone steps,
 and anything Sol (Codex) must pin or provide.
 
+## Beta 9 backlog: distinguish sending a copy from sharing a synced file
+
+- [ ] **Fix the Send dialog layout.** APV's screenshot of “Send Untitled.md” shows the selected
+  peer's avatar and “Online” status clipped below the explanation. Make the recipient row fit
+  naturally, with readable selected/focus states and status; test narrow widths, larger text,
+  keyboard/touch, and long names. Make clear that Send puts a copy in Received after acceptance,
+  and does not keep it synced. Preserve one-off sending.
+- [ ] **Offer an ongoing share with a peer.** APV found Send for a document but no discoverable
+  way to share that file so changes stay in sync across people. Verify actual beta 8 peer folder
+  sharing independently; reuse its scoped permissions and sync where possible instead of assuming
+  there is no sharing underneath. For the first useful slice, let a chosen Sol peer accept an
+  ongoing read-only share and reopen the same shared item after the owner updates it, without
+  sending another copy. Make shared items easy to find and show who has access and whether the
+  latest version is available. Define offline/reconnect behavior and revocation (no promise to
+  delete copies they've already kept). Test two distinct Sol identities on device, not two
+  devices of one identity. Record any Sol core dependency before changing its protocol.
+- [ ] Add optional edit access after the read-only path works. Prove offline/reconnect and
+  concurrent saves cannot silently lose edits. A shared Notes document should use the same
+  permission and sync model. Live cursors, character-by-character merging, and public links
+  are separate decisions, not requirements for the first synced share.
+
 ## Files · quiet UI: phone check pending
 
 Done 2026-12-13 (desktop browser simulation only, headless Chromium; no emulator, no device): the
