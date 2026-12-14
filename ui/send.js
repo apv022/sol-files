@@ -35,3 +35,16 @@ export const pendingIn = (received) => (received || []).filter((r) => r.status =
 
 /** The newest few outgoing sends, for the small "Sent" list. */
 export const recentOut = (sent, n = 5) => (sent || []).slice(0, n);
+
+/**
+ * Suggested destinations at the top of the folder picker: "documents" and "downloads". A folder
+ * that already matches ignoring case (Documents) is reused with its own spelling; otherwise the
+ * lowercase name is offered as a new folder. Nothing is renamed and no case-only twin is made.
+ * dirs: the folder entries of the root ({name, path}).
+ */
+export function suggestedFolders(dirs) {
+  return ['documents', 'downloads'].map((n) => {
+    const hit = dirs.find((d) => d.name.toLowerCase() === n);
+    return hit ? { name: hit.name, path: hit.path, exists: true } : { name: n, path: n, exists: false };
+  });
+}

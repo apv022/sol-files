@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -287,6 +288,8 @@ type writeArg struct {
 	Blob string  `json:"blob"`
 	Text *string `json:"text"`
 	Base *string `json:"base"`
+	// Exclusive creates only: fail with "conflict" if anything exists at path.
+	Exclusive bool `json:"exclusive"`
 }
 
 // checkParents refuses writes whose folder path runs through a file.
@@ -326,6 +329,9 @@ func (a *App) actWrite(ctx context.Context, c sol.Call) (any, error) {
 	if v.dirs[p] {
 		return nil, sol.Errorf("conflict", "a folder with that name exists")
 	}
+	if in.Exclusive && v.files[p] != nil {
+		return nil, sol.Errorf("conflict", fmt.Sprintf("%q already exists", p))
+	}
 	if err := checkParents(v, p); err != nil {
 		return nil, err
 	}
@@ -353,6 +359,9 @@ func (a *App) actWrite(ctx context.Context, c sol.Call) (any, error) {
 		size = st.Size
 	}
 	v = a.getView()
+	if in.Exclusive && (v.files[p] != nil || v.dirs[p]) { // re-check under the lock: one writer wins
+		return nil, sol.Errorf("conflict", fmt.Sprintf("%q already exists", p))
+	}
 	base := ""
 	if in.Base != nil {
 		base = *in.Base
@@ -370,7 +379,7 @@ func (a *App) actWrite(ctx context.Context, c sol.Call) (any, error) {
 		a.noteErr(err)
 	}
 	a.afterPull(ctx)
-	return map[string]any{"path": p, "blob": hash, "size": size}, nil
+	return map[string]any{"path": p, "blob": hash, "size": size, "url": fileURL(p)}, nil
 }
 
 func (a *App) actMkdir(ctx context.Context, c sol.Call) (any, error) {
@@ -1193,4 +1202,14 @@ func (a *App) actStatus(ctx context.Context, c sol.Call) (any, error) {
 		"devices": devs, "conflicts": len(v.conflicts), "skipped": skipped,
 		"files": len(v.files), "folder": a.root, "watcher": watcher,
 	}, nil
+}
+
+// fileURL is the Files UI route that opens a path (the viewer for a file, the listing for a
+// folder): relative to the UI's root, e.g. "#/Documents/a%20b.md".
+func fileURL(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	return "#/" + strings.Join(parts, "/")
 }

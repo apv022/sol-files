@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/apv022/sol/sdk/go/sol"
@@ -278,4 +280,68 @@ func res0(t *testing.T, agent sol.API, args json.RawMessage) string {
 		t.Fatalf("second delete: %+v %v", r, err)
 	}
 	return r.Approval
+}
+
+func TestWriteExclusive(t *testing.T) {
+	w := newWorld()
+	n := startNode(t, w.a1, nil)
+
+	// Creates, and returns path, blob, size and a Files UI link.
+	out := n.must(t, "files.write", map[string]any{"path": "documents/My Report.md", "text": "one", "exclusive": true})
+	if out["path"] != "documents/My Report.md" || out["size"].(float64) != 3 || !strings.HasPrefix(out["blob"].(string), "sha256:") || out["url"] != "#/documents/My%20Report.md" {
+		t.Fatalf("result: %v", out)
+	}
+	waitFor(t, "on disk", func() bool { return n.has("documents/My Report.md", "one") })
+
+	// Anything at the path: conflict (same code as other name clashes), and nothing is written.
+	for _, text := range []string{"two", "one"} {
+		o, code := n.act(t, "files.write", map[string]any{"path": "documents/My Report.md", "text": text, "exclusive": true}, false)
+		if code != http.StatusConflict || o["error"].(map[string]any)["code"] != "conflict" {
+			t.Fatalf("collision: %d %v", code, o)
+		}
+	}
+	n.mustNotChange(t, "documents/My Report.md", "one")
+	n.must(t, "files.mkdir", map[string]any{"path": "dir"})
+	if _, code := n.act(t, "files.write", map[string]any{"path": "dir", "text": "x", "exclusive": true}, false); code != http.StatusConflict {
+		t.Fatalf("over a folder: %d", code)
+	}
+	// Without exclusive the old overwrite still works.
+	n.must(t, "files.write", map[string]any{"path": "documents/My Report.md", "text": "three"})
+
+	// Concurrent exclusive writers: exactly one wins.
+	const writers = 8
+	var wg sync.WaitGroup
+	var won, lost int32
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, code := n.act(t, "files.write", map[string]any{"path": "race.txt", "text": fmt.Sprintf("writer %d", i), "exclusive": true}, false)
+			switch code {
+			case 200:
+				atomic.AddInt32(&won, 1)
+			case http.StatusConflict:
+				atomic.AddInt32(&lost, 1)
+			default:
+				t.Errorf("unexpected status %d", code)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if won != 1 || lost != writers-1 {
+		t.Fatalf("won %d lost %d", won, lost)
+	}
+	n.settle(t)
+	if len(n.app.getView().conflicts) != 0 {
+		t.Fatal("exclusive writers left a conflict copy")
+	}
+}
+
+// mustNotChange fails if the file's content is not the expected one after a short settle.
+func (n *node) mustNotChange(t *testing.T, p, want string) {
+	t.Helper()
+	n.settle(t)
+	if got, ok := n.read(p); !ok || got != want {
+		t.Fatalf("%s = %q, want %q", p, got, want)
+	}
 }

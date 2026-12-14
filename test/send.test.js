@@ -1,6 +1,6 @@
 // Tests for the pure rules of Send to a person (apps/files/ui/send.js).
 import { test, assert } from '../../../ui/kit/testing.js';
-import { sendable, sendWhat, statusLabel, orderPeople, pendingIn, recentOut, MAX_SEND } from '../ui/send.js';
+import { sendable, sendWhat, statusLabel, orderPeople, pendingIn, recentOut, MAX_SEND, suggestedFolders } from '../ui/send.js';
 
 const file = (name, extra = {}) => ({ type: 'file', name, path: 'Docs/' + name, ...extra });
 
@@ -42,4 +42,11 @@ test('lists', () => {
   assert.equal(pendingIn([{ status: 'pending' }, { status: 'saved' }, { status: 'pending' }]).length, 2);
   assert.equal(pendingIn(undefined).length, 0);
   assert.equal(recentOut([1, 2, 3, 4, 5, 6, 7]).length, 5);
+});
+
+test('suggested folders reuse a case-insensitive match and never make a case-only twin', () => {
+  const d = (name) => ({ name, path: name });
+  assert.deepEqual(suggestedFolders([]), [{ name: 'documents', path: 'documents', exists: false }, { name: 'downloads', path: 'downloads', exists: false }]);
+  assert.deepEqual(suggestedFolders([d('Documents'), d('DOWNLOADS'), d('Photos')]), [{ name: 'Documents', path: 'Documents', exists: true }, { name: 'DOWNLOADS', path: 'DOWNLOADS', exists: true }]);
+  assert.deepEqual(suggestedFolders([d('downloads')]).map((s) => s.name + s.exists), ['documentsfalse', 'downloadstrue']);
 });

@@ -7,16 +7,10 @@ and anything Sol (Codex) must pin or provide.
 
 ## Beta 9: user-owned artifacts and folder shortcuts
 
-- [ ] Treat agent-created documents, images and other artifacts saved through Sol Files as
-  ordinary user-owned files. See Raygent's artifact task for the caller. Verify a scoped
-  `sol do` Files action can save to an allowed destination and return the actual file reference;
-  if needed expose a narrow typed save action with collision and permission handling. Use the
-  same indexing, on-demand download, sync, previews and explicit sharing as for human-created files.
+- [ ] Raygent artifacts: files.write exclusive create + url done (see README "files.write"); the
+  remaining check is the real scoped `sol do` call from Raygent against a Sol that pins this commit
+  (permission and scope handling are Sol's side). Sol pin NOT bumped.
 - Image viewer and gallery belong to a separate Sol app (see Sol’s roadmap), not Sol Files.
-- [ ] Offer `documents` and `downloads` as convenient defaults or shortcuts, not mandatory
-  storage. Follow existing conventions where already established and use lowercase for newly
-  suggested folder names. Reuse equivalent user folders; don't rename existing paths or create
-  case-only duplicates. Keep the destination visible and changeable.
 
 ## Beta 9 backlog: distinguish sending a copy from sharing a synced file
 

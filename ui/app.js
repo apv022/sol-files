@@ -5,7 +5,7 @@
 import { call, events, putBlob, people, html, raw, render } from '/sol.js';
 import { toast, showMenu, contextMenu } from '/kit/kit.js';
 import { openViewer, openViewerNow, viewKind, fmtSize } from './viewer.js';
-import { sendable, sendWhat, statusLabel, orderPeople, personLabel, pendingIn, recentOut } from './send.js';
+import { sendable, sendWhat, statusLabel, orderPeople, personLabel, pendingIn, recentOut, suggestedFolders } from './send.js';
 import { trashWhere, trashWhat, trashWho, goneIn, trashSummary, expiryDelay, hasVersions, versionWho } from './trash.js';
 import { bindSelection, menuTargets, settle, focusRow } from './select.js';
 
@@ -489,16 +489,24 @@ function pickFolder({ title, ok, start, exclude }) {
     const box = d.box.querySelector('.picker');
     const finish = (v) => { if (!done) { done = true; resolve(v); } d.close(); };
     const show = async () => {
-      let dirs = [];
-      try { dirs = (await call('files.list', { path: at })).entries.filter((e) => e.type === 'dir' && !e.virtual && !e.read_only && !exclude.some((x) => x === e.path || e.path.startsWith(x + '/'))); } catch (e) { fail(e); }
+      let dirs = [], all = [];
+      try {
+        all = (await call('files.list', { path: at })).entries.filter((e) => e.type === 'dir');
+        dirs = all.filter((e) => !e.virtual && !e.read_only && !exclude.some((x) => x === e.path || e.path.startsWith(x + '/')));
+      } catch (e) { fail(e); }
+      const sug = at ? [] : suggestedFolders(all).filter((s) => !s.exists || dirs.some((d) => d.path === s.path));
       render(box, html`<div class="pick-at">${at ? html`<button type="button" class="ghost icon-btn" data-up aria-label="Up"><sol-icon name="back"></sol-icon></button>` : ''}<strong>${at ? at.split('/').pop() : 'My files'}</strong></div>
         <sol-list class="pick-list">${dirs.map((e) => html`<div data-item data-chevron data-path="${e.path}"><sol-icon class="ico dir" name="folder"></sol-icon><div class="grow">${e.name}</div></div>`)}<div slot="empty" class="muted pick-none">No folders inside</div></sol-list>
+        ${sug.length ? html`<div class="pick-sug muted">Suggested: ${sug.map((s) => html`<button type="button" class="plain" data-sug="${s.path}" data-new="${s.exists ? '' : '1'}">${s.name}${s.exists ? '' : ' (new)'}</button>`)}</div>` : ''}
         <div class="dlg-actions"><button type="button" data-no>Cancel</button><button class="primary" type="button" data-yes>${ok}</button></div>`);
     };
     box.addEventListener('click', (e) => {
       if (e.target.closest('[data-no]')) finish(null);
       else if (e.target.closest('[data-yes]')) finish(at);
-      else if (e.target.closest('[data-up]')) { at = parent(at); show(); } else {
+      else if (e.target.closest('[data-up]')) { at = parent(at); show(); } else if (e.target.closest('[data-sug]')) {
+        const b = e.target.closest('[data-sug]');
+        (async () => { try { if (b.dataset.new) await call('files.mkdir', { path: b.dataset.sug }); at = b.dataset.sug; show(); } catch (er) { fail(er); } })();
+      } else {
         const row = e.target.closest('[data-path]');
         if (row) { at = row.dataset.path; show(); }
       }

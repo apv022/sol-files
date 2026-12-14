@@ -19,6 +19,23 @@ folder is a temp directory (printed) seeded with a few files, and `Photos` is al
 Bob. Drop files into the browser or the folder and watch the other side follow. Everything is
 reset when you stop it (`-keep` keeps the temp folders).
 
+## files.write (for apps and agents)
+
+`sol do files.write --json '{"path":"documents/Report.md","text":"...","exclusive":true}'`
+
+- Input: `path`; exactly one of `text` or `blob`; optional `base` (blob you started from) and
+  `exclusive` (boolean).
+- `exclusive: true` creates only. If a file or a folder exists at `path` it fails with error
+  code `conflict` (HTTP 409, the same code as other name clashes) and writes nothing. The check
+  and the write happen under one lock, so of several concurrent exclusive writers on a device
+  exactly one wins. Two devices racing offline are not locked against each other: the later one
+  becomes the usual conflict copy.
+- Result: `{"path", "blob", "size", "url"}`. `url` is the Files UI route that opens the file in
+  the viewer, relative to the UI root (`#/documents/Report.md`, path segments percent-encoded).
+- Folders: the Move/Copy picker suggests `documents` and `downloads`; an existing folder that
+  matches ignoring case (`Documents`) is reused, otherwise the lowercase name is offered as new.
+  Nothing is renamed and no case-only twin is created.
+
 ## Tests
 
 ```sh

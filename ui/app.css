@@ -206,3 +206,4 @@ sol-list.sent > [data-item] { gap: var(--space-3); }
   .trow { flex-wrap: wrap; }
   .trow .row-actions { width: 100%; padding-left: 64px; }
 }
+.pick-sug { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--fs-footnote); }
