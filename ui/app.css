@@ -175,8 +175,14 @@ sol-toast .toast .undo { pointer-events: auto; margin-left: var(--space-2); colo
 }
 
 /* Send to a person */
-.person.pick { cursor: pointer; }
-.people { max-height: min(40vh, 18rem); overflow: auto; margin-bottom: var(--space-3); }
+.person.peer { cursor: pointer; min-height: 48px; min-width: 0; padding: var(--space-2) var(--space-1); border-radius: var(--radius-sm, 8px); }
+.person.peer:has(input:checked) { background: var(--tint-subtle); }
+.person.peer:focus-within { box-shadow: 0 0 0 3px var(--focus-ring); }
+.person .grow { min-width: 0; flex: 1 1 auto; }
+.person .title.wrap, .person small { overflow-wrap: anywhere; white-space: normal; }
+.person small { display: block; }
+.person.peer input[type="radio"] { flex: none; }
+.people { max-height: min(40vh, 18rem); overflow-x: hidden; overflow-y: auto; margin-bottom: var(--space-3); padding: 2px; }
 .field { display: grid; gap: var(--space-1); font-size: var(--fs-footnote); color: var(--label-2); margin-bottom: var(--space-3); }
 .incoming { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
 .incoming-head { display: flex; align-items: center; gap: var(--space-3); }

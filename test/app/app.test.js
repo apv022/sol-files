@@ -346,3 +346,55 @@ for (const width of [320, 360]) {
     f.remove();
   });
 }
+
+// ---- the Send dialog: the selected recipient's row is never clipped ----
+
+for (const [width, zoom] of [[320, 1], [360, 1], [320, 1.6]]) {
+  test(`send dialog at ${width}px, text x${zoom}: recipient rows fit, the chosen one stays whole and visible`, async () => {
+    const f = document.createElement('iframe');
+    f.style.cssText = `width:${width}px;height:640px;border:0;position:absolute;left:0;top:0;visibility:hidden`;
+    f.src = 'frame.html';
+    document.body.append(f);
+    for (let i = 0; i < 100 && !f.contentWindow.frameReady; i++) await wait(50);
+    const d = f.contentDocument, w = f.contentWindow, main = d.getElementById('main');
+    d.documentElement.style.fontSize = (16 * zoom) + 'px';
+    for (let i = 0; i < 60 && !main.querySelector('[data-item]'); i++) await wait(50);
+    const item = [...main.querySelectorAll('[data-item][data-path]')].find((r) => r.dataset.path === 'b.txt');
+    item.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+    await wait(60);
+    main.querySelector('.selbar [data-op="send"], .selbar [data-op="more"]').click();
+    await wait(60);
+    const mi = [...d.querySelectorAll('.menu [role="menuitem"]')].find((b) => b.textContent.trim() === 'Send to…');
+    if (mi) mi.click();
+    await wait(700); // the sheet's entrance animation
+    const dlg = d.querySelector('sol-dialog dialog');
+    assert.ok(dlg && dlg.open, 'the dialog is open');
+    assert.ok(/Received/.test(dlg.textContent) && /not stay in sync|does not stay in sync|not kept in sync/i.test(dlg.textContent), 'copy says it is a copy in Received that does not sync');
+    const rows = [...dlg.querySelectorAll('.person.peer')];
+    assert.equal(rows.length, 2);
+    rows[0].click();
+    await wait(60);
+    const dr = dlg.getBoundingClientRect();
+    for (const r of rows) {
+      const rr = r.getBoundingClientRect();
+      assert.ok(rr.left >= dr.left - 1 && rr.right <= dr.right + 1, 'row inside dialog horizontally');
+      assert.ok(r.scrollWidth <= r.clientWidth + 1, 'row has no sideways overflow ' + r.scrollWidth + '>' + r.clientWidth + ' ' + [...r.children].map((c) => c.tagName + ':' + Math.round(c.getBoundingClientRect().width) + '@' + Math.round(c.getBoundingClientRect().left)).join(',') + ' row@' + Math.round(rr.left) + '-' + Math.round(rr.right));
+      for (const c of r.children) {
+        const cr = c.getBoundingClientRect();
+        assert.ok(cr.height > 0 && cr.top >= rr.top - 1 && cr.bottom <= rr.bottom + 1, 'row part ' + c.tagName + ' inside its row: ' + [cr.top, cr.bottom, rr.top, rr.bottom]);
+        assert.ok(cr.right <= rr.right + 1 && cr.left >= rr.left - 1, 'row part inside row horizontally');
+      }
+      const small = r.querySelector('small');
+      assert.ok(small.getBoundingClientRect().height > 0 && small.textContent.trim() !== '', 'status visible');
+    }
+    assert.ok(dlg.scrollWidth <= dlg.clientWidth + 1, 'dialog does not scroll sideways');
+    const sel = dlg.querySelector('.person.peer:has(input:checked)');
+    assert.ok(sel, 'chosen row is marked');
+    assert.ok(dlg.getBoundingClientRect().top >= -1 && dlg.getBoundingClientRect().bottom <= w.innerHeight + 1, 'dialog fits the window ' + [dlg.getBoundingClientRect().top, dlg.getBoundingClientRect().bottom, w.innerHeight]);
+    dlg.querySelector('[data-go]').scrollIntoView({ block: 'nearest' });
+    const send = dlg.querySelector('[data-go]').getBoundingClientRect(), box = dlg.getBoundingClientRect();
+    assert.ok(send.bottom <= box.bottom + 1 && send.top >= box.top - 1 && !dlg.querySelector('[data-go]').disabled, 'Send button is reachable in the dialog and enabled');
+    dlg.querySelector('[data-no]').click();
+    f.remove();
+  });
+}

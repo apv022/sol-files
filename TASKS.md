@@ -20,11 +20,6 @@ and anything Sol (Codex) must pin or provide.
 
 ## Beta 9 backlog: distinguish sending a copy from sharing a synced file
 
-- [ ] **Fix the Send dialog layout.** APV's screenshot of “Send Untitled.md” shows the selected
-  peer's avatar and “Online” status clipped below the explanation. Make the recipient row fit
-  naturally, with readable selected/focus states and status; test narrow widths, larger text,
-  keyboard/touch, and long names. Make clear that Send puts a copy in Received after acceptance,
-  and does not keep it synced. Preserve one-off sending.
 - [ ] **Offer an ongoing share with a peer.** APV found Send for a document but no discoverable
   way to share that file so changes stay in sync across people. Verify actual beta 8 peer folder
   sharing independently; reuse its scoped permissions and sync where possible instead of assuming

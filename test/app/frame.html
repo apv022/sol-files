@@ -23,6 +23,8 @@ addEventListener('unhandledrejection', (e) => { window.frameError = String(e.rea
 import { backend } from '/sol.js';
 const long = 'Supercalifragilisticexpialidocious'.repeat(3);
 backend.reset(['Docs/', long + '.txt', 'x'.repeat(90) + '.md', 'Report ' + long + ' final final final.pdf', 'b.txt']);
+const lp = 'Alexandria-Bartholomew-Montgomery-Featherstonehaugh'.repeat(2);
+backend.people = [{ id: 'p1', name: lp, petname: '', online: true }, { id: 'p2', name: 'Bob', petname: 'Bobby', online: false }];
 localStorage.clear();
 location.hash = '#/';
 await import('../../ui/app.js');

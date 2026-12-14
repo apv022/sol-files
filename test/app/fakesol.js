@@ -9,6 +9,7 @@ const now = Date.now();
 export const backend = {
   calls: [],
   fail: new Map(),
+  people: [], // contacts for people()
   offline: false, // files.share_app: the source device is unreachable
   files: new Map(), // path -> {type, size}
   reset(paths) {
@@ -77,5 +78,5 @@ export async function call(action, args = {}) {
 }
 
 export function events() { return () => {}; }
-export async function people() { return []; }
+export async function people() { return backend.people; }
 export async function putBlob() { throw new FakeError('not_implemented', 'no blobs in tests'); }

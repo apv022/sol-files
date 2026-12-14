@@ -544,10 +544,10 @@ async function sendSheet(es) {
   let ppl;
   try { ppl = orderPeople(await people()); } catch (e) { return fail(e); }
   const d = dialog('Send ' + sendWhat(es), html`
-    <p class="muted">They are asked first. If they accept, the files are saved on their devices in Received.</p>
+    <p class="muted">Send delivers a copy. They are asked first; if they accept, the copy is saved in their Received. It does not stay in sync: later changes you make are not sent. To keep a folder in sync, use Share instead.</p>
     ${ppl.length === 0 ? html`<div class="empty"><sol-icon name="people"></sol-icon><h3>No one to send to</h3><p>Pair with someone in Sol first.</p></div>` : html`
-      <div class="people" role="radiogroup" aria-label="Send to">${ppl.map((p) => html`<label class="person pick"><sol-avatar name="${p.name}" id="${p.id}" ${raw(p.online ? 'online' : '')}></sol-avatar>
-        <div class="grow"><div class="title">${personLabel(p)}</div><small>${p.online ? 'Online' : 'Offline: they get it when they are back'}</small></div>
+      <div class="people" role="radiogroup" aria-label="Send to">${ppl.map((p) => html`<label class="person peer"><sol-avatar name="${p.name}" id="${p.id}" ${raw(p.online ? 'online' : '')}></sol-avatar>
+        <div class="grow"><div class="title wrap">${personLabel(p)}</div><small>${p.online ? 'Online' : 'Offline: they get it when they are back'}</small></div>
         <input type="radio" name="to" value="${p.id}" aria-label="${personLabel(p)}"></label>`)}</div>
       <label class="field">Note (optional)<input type="text" id="send-note" maxlength="500" placeholder="Say what it is"></label>`}
     <div class="dlg-actions"><button type="button" data-no>Cancel</button>${ppl.length ? html`<button class="primary" type="button" data-go disabled>Send</button>` : ''}</div>`);
