@@ -113,3 +113,7 @@ Sol pin NOT bumped (needs APV); the bridge in Sol is inert until the pin include
   Share to another app with a synthetic MIME fixture, chooser cancellation, unavailable source,
   and no access to a second unrelated file. Record emulator vs. phone separately. Beta.7 lacks
   the provider fix. No releases, signing or Sol pin changes in this task.
+
+## v0.3.0 verification on 048fe17 plus the preview changes
+
+The mobile preview grid wraps actions and keeps large text scrollable above the gesture area. Recipient radios have a bounded width. make check passed. Two unisolated Firefox attempts hit a frame timeout and a marquee timing failure. With Sol’s isolated Firefox profile, 33 helper and 19 app tests passed, including preview and recipient checks at 320 and 360 px and enlarged text. Physical WebView, long HTML and gesture inset checks remain open. Persistent peer sync stays parked.

@@ -360,6 +360,18 @@ for (const [width, zoom] of [[320, 1], [360, 1], [320, 1.6]]) {
     d.documentElement.style.fontSize = (16 * zoom) + 'px';
     for (let i = 0; i < 60 && !main.querySelector('[data-item]'); i++) await wait(50);
     const item = [...main.querySelectorAll('[data-item][data-path]')].find((r) => r.dataset.path === 'b.txt');
+    item.click();
+    await wait(100);
+    const bar = d.querySelector('.v-acts.v-bottom');
+    assert.ok(bar?.clientHeight && bar.querySelectorAll('button').length > 1);
+    assert.ok(bar.scrollWidth <= bar.clientWidth + 1, 'all preview actions fit horizontally');
+    for (const button of bar.querySelectorAll('button')) {
+      button.scrollIntoView({ block: 'nearest' });
+      const rect = button.getBoundingClientRect();
+      assert.ok(rect.left >= 0 && rect.right <= width && rect.bottom <= w.innerHeight + 1, 'reachable ' + button.title);
+    }
+    d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    await wait(60);
     item.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
     await wait(60);
     main.querySelector('.selbar [data-op="send"], .selbar [data-op="more"]').click();
