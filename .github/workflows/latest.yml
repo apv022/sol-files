@@ -1,0 +1,20 @@
+name: Signed Latest
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.github/**', 'scripts/release/**']
+permissions:
+  contents: read
+concurrency:
+  group: signed-latest
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'apv022/sol-files' && github.ref_name == github.event.repository.default_branch && github.actor == 'apv022'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Request a Sol build from current bundle heads
+        env:
+          GH_TOKEN: ${{ secrets.SOL_DISPATCH_TOKEN }}
+        run: gh api -X POST repos/apv022/sol/dispatches -f event_type=bundle-changed
