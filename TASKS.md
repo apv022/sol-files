@@ -20,7 +20,9 @@ and anything Sol (Codex) must pin or provide.
   (permission and scope handling are Sol's side). Sol pin NOT bumped.
 - Image viewer and gallery belong to a separate Sol app (see Sol’s roadmap), not Sol Files.
 
-## Beta 9 backlog: distinguish sending a copy from sharing a synced file
+## Peer-synced file sharing (on hold; keep Send a copy working)
+
+APV deferred persistent peer-synced sharing. Keep fixing the existing Send a copy dialog independently; do not add live peer sync in the v0.3.0 sweep.
 
 Done, local (not pushed; SHAs in git log): Send dialog row fixed (cause: the recipient row's
 class `pick` collided with the row checkbox's `.pick {width:20px}`; now `.person.peer`) with copy
