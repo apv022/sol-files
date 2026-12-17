@@ -662,10 +662,11 @@ async function shareToApp(e) {
     else if (d.state === 'error') { end(); toast(d.message || 'Could not share ' + e.name, { kind: 'error', ms: 8000 }); }
   };
   const timer = setTimeout(() => { if (active) { end(); toast('Sharing ' + e.name + ' took too long. Try again.', { kind: 'error', ms: 8000 }); } }, 10 * 60 * 1000);
-  addEventListener('sol-share-app', onEvent);
   try {
     const r = await call('files.share_app', { path: e.path });
     if (!active) return;
+    // Until this handoff, bridge events can only belong to a previous request.
+    addEventListener('sol-share-app', onEvent);
     if (!window.SolAndroid.shareFile(r.url, r.mime, r.name)) throw new Error('Share to another app is not available here');
   } catch (err) {
     if (!active) return;

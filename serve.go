@@ -130,6 +130,12 @@ func (a *App) serveRaw(w http.ResponseWriter, r *http.Request) {
 		sol.WriteError(w, sol.Errorf("not_found", "no such file"))
 		return
 	}
+	// A prepared download must not hand a different revision to another app.
+	// Inline previews still use v only as a cache hint.
+	if want := r.URL.Query().Get("v"); r.URL.Query().Get("download") == "1" && want != "" && want != f.Blob {
+		sol.WriteError(w, sol.Errorf("conflict", "this file changed before download. Try again"))
+		return
+	}
 	if _, err := a.api.StatBlob(r.Context(), f.Blob, sol.BlobOptions{From: f.From}); err != nil {
 		sol.WriteError(w, err)
 		return

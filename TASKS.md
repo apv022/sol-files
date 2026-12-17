@@ -93,6 +93,15 @@ offline state. Verify on the Pixel.
 
 ## Android: Share to another app (distinct from Sol sharing)
 
+Prepared downloads now refuse a changed version (409) before reading replacement bytes.
+A late bridge event during a retry's action lookup is ignored. TestShareAppRemoteDownload
+uses two memsol identities to check browsing without prefetch, offline before and after
+preparation, exact CSV bytes and MIME, version changes, retry and an uncached sibling.
+Firefox models dismissal after ready and retry. A local files-dev run in Chromium with
+a stub bridge fetched Bob's shared dusk.png twice (1,572 bytes, image/png, equal to
+Alice's file), leaving gradient.png and sea.png uncached. Native chooser dismissal,
+temporary URI grants and DocumentsProvider still need an Android build with this pin.
+
 A browser regression models an action response arriving after the share timeout. The expired request must not open the chooser or clear a newer request. The test uses a stub Android bridge; it does not verify the system chooser or DocumentsProvider.
 
 Built 2026-12-13: action files.share_app (vets one file, returns name/MIME/size and its /raw URL;

@@ -493,3 +493,39 @@ test('removing local copies names the folder and can be cancelled', async () => 
   await settle();
   assert.ok(!backend.calls.some(c => c.action === 'files.keep'));
 });
+
+test('online-only share can retry after chooser dismissal and ignores old progress during vetting', async () => {
+  await reset('#/Docs');
+  const path = 'Docs/Q1 + #1.csv';
+  for (const p of [path, 'Docs/next.jpg']) backend.files.set(p, { type: 'file', local: false });
+  dispatchEvent(new HashChangeEvent('hashchange'));
+  await settle();
+  const requests = [];
+  const ready = () => dispatchEvent(new CustomEvent('sol-share-app', { detail: { state: 'ready' } }));
+  const share = async () => {
+    rightClick(row(path));
+    await wait(40);
+    menuItem('Share to another app…').click();
+    await wait(60);
+  };
+  window.SolAndroid = { shareFile: (url, mime, name) => { requests.push({ url, mime, name }); return true; } };
+  try {
+    assert.ok(!row('Docs/next.jpg').querySelector('img'));
+    assert.ok(!backend.calls.some(c => c.action === 'files.share_app'));
+    await share();
+    assert.deepEqual(requests, [{ url: '/raw?path=Docs%2FQ1%20%2B%20%231.csv&v=h&download=1', mime: 'text/csv', name: 'Q1 + #1.csv' }]);
+    ready(); // The chooser opens. Dismissing it sends no further result to Files.
+    let finish;
+    backend.shareDelay = new Promise(resolve => { finish = resolve; });
+    await share();
+    ready(); // A late event cannot belong to this still-pending action.
+    finish();
+    await wait(60);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], requests[0]);
+    assert.deepEqual(backend.calls.filter(c => c.action === 'files.share_app').map(c => c.args.path), [path, path]);
+  } finally {
+    ready();
+    delete window.SolAndroid;
+  }
+});
