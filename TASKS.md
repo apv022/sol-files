@@ -93,6 +93,8 @@ offline state. Verify on the Pixel.
 
 ## Android: Share to another app (distinct from Sol sharing)
 
+A browser regression models an action response arriving after the share timeout. The expired request must not open the chooser or clear a newer request. The test uses a stub Android bridge; it does not verify the system chooser or DocumentsProvider.
+
 Built 2026-12-13: action files.share_app (vets one file, returns name/MIME/size and its /raw URL;
 unreachable source is an "unavailable" error), and "Share to another app…" in the selection bar,
 menus and viewer when window.SolAndroid.shareFile exists (Android only; desktop keeps Download).

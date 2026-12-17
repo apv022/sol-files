@@ -17,6 +17,7 @@ export const backend = {
     this.calls = [];
     this.fail = new Map();
     this.offline = false;
+    this.shareDelay = null;
     this.files = new Map();
     for (const p of paths) {
       const parts = p.split('/');
@@ -66,6 +67,7 @@ export async function call(action, args = {}) {
     case 'files.mkdir': backend.files.set(args.path, { type: 'dir' }); return { path: args.path };
     case 'files.stat': check(args.path); return entry(args.path, backend.files.get(args.path));
     case 'files.share_app': {
+      if (backend.shareDelay) await backend.shareDelay;
       check(args.path);
       if (backend.files.get(args.path).type !== 'file') throw new FakeError('bad_request', 'folder');
       if (backend.offline) throw new FakeError('unavailable', 'this file cannot be fetched right now: the device that has it is offline. Try again when it is back');

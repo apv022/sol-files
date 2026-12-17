@@ -652,7 +652,8 @@ async function shareToApp(e) {
   if (sharingApp || !canShareApp()) return;
   sharingApp = true;
   const t = toast('Preparing ' + e.name + '…', { kind: 'info', ms: 600000 });
-  const end = () => { sharingApp = false; removeEventListener('sol-share-app', onEvent); clearTimeout(timer); t.dataset.leaving = ''; setTimeout(() => t.remove(), 220); };
+  let active = true;
+  const end = () => { if (!active) return; active = false; sharingApp = false; removeEventListener('sol-share-app', onEvent); clearTimeout(timer); t.dataset.leaving = ''; setTimeout(() => t.remove(), 220); };
   const onEvent = (ev) => {
     const d = ev.detail || {};
     if (d.state === 'fetching') {
@@ -660,12 +661,14 @@ async function shareToApp(e) {
     } else if (d.state === 'ready') end();
     else if (d.state === 'error') { end(); toast(d.message || 'Could not share ' + e.name, { kind: 'error', ms: 8000 }); }
   };
-  const timer = setTimeout(() => { if (sharingApp) { end(); toast('Sharing ' + e.name + ' took too long. Try again.', { kind: 'error', ms: 8000 }); } }, 10 * 60 * 1000);
+  const timer = setTimeout(() => { if (active) { end(); toast('Sharing ' + e.name + ' took too long. Try again.', { kind: 'error', ms: 8000 }); } }, 10 * 60 * 1000);
   addEventListener('sol-share-app', onEvent);
   try {
     const r = await call('files.share_app', { path: e.path });
+    if (!active) return;
     if (!window.SolAndroid.shareFile(r.url, r.mime, r.name)) throw new Error('Share to another app is not available here');
   } catch (err) {
+    if (!active) return;
     end();
     toast(err?.message || String(err), { kind: 'error', ms: 8000 });
   }

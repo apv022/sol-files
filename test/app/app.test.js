@@ -65,6 +65,32 @@ test('Ctrl/Cmd toggles, Shift selects a range, a plain click opens', async () =>
   assert.ok(!document.querySelector('.viewer'));
 });
 
+test('a share response arriving after its timeout never opens the chooser', async () => {
+  await reset();
+  let finish, deadline, opened = 0;
+  backend.shareDelay = new Promise((resolve) => { finish = resolve; });
+  const realTimeout = window.setTimeout;
+  window.SolAndroid = { shareFile: () => { opened++; return true; } };
+  try {
+    rightClick(row('a.txt'));
+    await wait(40);
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms === 600000) deadline = fn;
+      return realTimeout(fn, ms, ...args);
+    };
+    menuItem('Share to another app…').click();
+    window.setTimeout = realTimeout;
+    assert.ok(deadline, 'share deadline was armed');
+    deadline();
+    finish();
+    await wait(50);
+    assert.equal(opened, 0);
+  } finally {
+    window.setTimeout = realTimeout;
+    delete window.SolAndroid;
+  }
+});
+
 test('Share to another app… shows only on Android for one file, vets it, then hands it to the shell', async () => {
   await reset();
   // Desktop: no bridge, no entry (Download stays).
