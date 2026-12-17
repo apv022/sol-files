@@ -430,3 +430,30 @@ test('Share (stays in sync) is separate from Send a copy and shows who has acces
   backend.shared = [];
   backend.people = [];
 });
+
+test('Download new files on open preserves copies and skips remote thumbnails', async () => {
+  await reset('#/Docs');
+  backend.files.set('Docs/online.jpg', { type: 'file', local: false });
+  backend.files.set('Docs/local.jpg', { type: 'file', local: true });
+  dispatchEvent(new HashChangeEvent('hashchange'));
+  await settle();
+  assert.ok(row('Docs/local.jpg').querySelector('img.thumb'));
+  assert.ok(!row('Docs/online.jpg').querySelector('img'));
+  document.querySelector('[data-bar="more"]').click();
+  menuItem('Download new files on open').click();
+  await settle();
+  assert.deepEqual(backend.calls.filter(c => c.action === 'files.ondemand').map(c => c.args.path), ['Docs']);
+  assert.ok(!backend.calls.some(c => c.action === 'files.keep'));
+});
+
+test('removing local copies names the folder and can be cancelled', async () => {
+  await reset('#/Docs');
+  document.querySelector('[data-bar="more"]').click();
+  menuItem('Remove local copies…').click();
+  await settle();
+  const cancel = document.querySelector('sol-dialog [data-no]');
+  assert.ok(cancel && cancel.closest('sol-dialog').textContent.includes('Docs'));
+  cancel.click();
+  await settle();
+  assert.ok(!backend.calls.some(c => c.action === 'files.keep'));
+});

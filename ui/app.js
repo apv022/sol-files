@@ -188,7 +188,7 @@ const sizeCell = (e) => (e.type === 'dir' ? (e.items != null ? plural(e.items, '
 const subLine = (e) => [e.type === 'file' ? fmtTime(e.mtime) : '', sizeCell(e)].filter(Boolean).join(' · ');
 const pickBox = (e, sel) => (state.selecting
   ? html`<input type="checkbox" class="pick" data-act="pick" data-path="${e.path}" aria-label="Select ${e.name}" ${raw(sel ? 'checked' : '')} ${raw(e.virtual ? 'disabled' : '')}>` : '');
-const glyph = (e, k) => (k === 'image' && !e.virtual
+const glyph = (e, k) => (k === 'image' && e.local && !e.virtual
   ? html`<img class="thumb" loading="lazy" alt="" src="${rawURL(e)}">`
   : html`<sol-icon class="ico ${e.type}" name="${ICON[k]}"></sol-icon>`);
 
@@ -288,7 +288,9 @@ const barMenus = {
       { label: 'Select all', icon: 'check', disabled: !state.entries.some((e) => !e.virtual), onSelect: () => { state.selecting = phoneQ.matches || state.selecting; selCtl.selectAll(); } },
       { label: state.view === 'list' ? 'View as grid' : 'View as list', icon: state.view === 'list' ? 'grid' : 'list', onSelect: () => actions.view() },
       mine && { separator: true },
-      mine && { label: here.kept ? 'Make online only' : 'Keep on this device', icon: here.kept ? 'globe' : 'download', onSelect: () => actions.keep() },
+      mine && here.kept && !['Shared', 'Notes', '.sol'].includes(state.route.path.split('/')[0]) &&
+        { label: 'Download new files on open', icon: 'globe', onSelect: () => actions.onDemand(here.path) },
+      mine && { label: here.kept ? 'Remove local copies…' : 'Keep on this device', icon: here.kept ? 'globe' : 'download', onSelect: () => actions.keep(here.path, !here.kept) },
       mine && !here.read_only && !state.route.path.startsWith('Shared/') && { label: 'Share folder (stays in sync)…', icon: 'share', onSelect: () => shareSheet(state.route.path) },
     ].filter(Boolean), { anchor: el, placement: 'bottom-end' });
   },
@@ -297,7 +299,7 @@ const barMenus = {
 function folderNote() {
   const h = state.here;
   if (!h || !state.route.path || isVirtual(state.route.path)) return '';
-  return html`<p class="folder-note">${h.kept ? 'Kept on this device' : 'Online only: files are fetched when you open them'}${h.shared ? ' · Shared' : ''}${h.read_only ? ' · Read only' : ''}</p>`;
+  return html`<p class="folder-note">${h.kept ? 'Kept on this device' : 'New files download when opened'}${h.shared ? ' · Shared' : ''}${h.read_only ? ' · Read only' : ''}</p>`;
 }
 
 function dirView() {
@@ -919,7 +921,20 @@ const actions = {
     } catch (e) { el.disabled = false; fail(e); }
     soon();
   },
-  async keep() { await run(() => call('files.keep', { path: state.route.path, keep: !state.here.kept })); },
+  async onDemand(path) {
+    await run(async () => {
+      await call('files.ondemand', { path });
+      toast('Existing copies stay here. New files download when opened.');
+    });
+  },
+  async keep(path, keep) {
+    if (!keep && !(await confirmBox({
+      title: 'Remove local copies?',
+      body: `Synced copies in “${path}” and its subfolders will be removed from this device. You may need a connected device to open them again.`,
+      ok: 'Remove copies', danger: true,
+    }))) return;
+    await run(() => call('files.keep', { path, keep }));
+  },
   async resolve(p, el) { await run(async () => { await call('files.resolve', { path: p, keep: el.dataset.keep }); toast('Conflict settled'); }); },
   async syncnow(p, el) {
     el.disabled = true;

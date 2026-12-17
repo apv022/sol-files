@@ -123,3 +123,17 @@ Sol v0.3.0 db3a095 includes f119c17. Local browser suite passed. Bundled updates
 ## Signed Latest bundle checks
 
 Owner pushes to main that touch imported Go sources, module metadata, app.json or ui/ must pass make check before notifying Sol. Manual runs only test the app. Local make check and actionlint passed. Add SOL_DISPATCH_TOKEN to this repo’s protected bundle-dispatch environment secrets (main branch only) for live bundle-changed dispatch (apv022 identity, Contents write on apv022/sol only). Verify the next product push updates Sol’s pin.
+
+## On-demand reader rollout
+
+Files → personal folder → More → Download new files on open saves a choice for
+this device. Existing synced files and explicitly kept subfolders continue to
+sync. Keep on this device restores automatic download. Ordinary folders and
+the Anchor write policy are unchanged.
+
+A mixed test with the Files revision from Sol v0.3.6 preserved this choice after
+downgrade. Unconfigured older desktops still mirror new files, and their image
+previews can request remote bytes. Keep automatic Anchor-only uploads disabled
+until every target can enforce the policy, including after rollback. Test
+interrupted uploads, verified Anchor acknowledgement, source retention and
+offline reopening on hardware before enabling the writer.

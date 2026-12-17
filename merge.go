@@ -26,7 +26,7 @@ func (a *App) tryMerges(ctx context.Context) bool {
 	v := a.getView()
 	did := false
 	for _, c := range v.conflicts {
-		if c.Share != "" || len(c.Heads) != 2 {
+		if c.Share != "" || len(c.Heads) != 2 || !a.isKept(c.Path) {
 			continue
 		}
 		newer, older := c.Heads[0], c.Heads[1] // Heads is newest first

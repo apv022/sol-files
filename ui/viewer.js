@@ -51,7 +51,7 @@ export function resist(dx, i, n) {
 
 /** Indices of the neighbours worth preloading (images only: the rest load when shown). */
 export function preloadTargets(items, i) {
-  return [i - 1, i + 1].filter((j) => j >= 0 && j < items.length && viewKind(items[j].name) === 'image');
+  return [i - 1, i + 1].filter((j) => j >= 0 && j < items.length && items[j].local === true && viewKind(items[j].name) === 'image');
 }
 
 /** "3 / 12". */
@@ -162,7 +162,7 @@ class Viewer {
     if (s.dataset.filled === 'full' || (s.dataset.filled === 'light' && !active)) return;
     const src = this.opts.src ? this.opts.src(it) : '';
     const opener = this.opts.opener;
-    if (k === 'image') {
+    if (k === 'image' && (active || it.local === true)) {
       render(s, html`<img class="v-img" alt="${it.name}" src="${src}" draggable="false">`);
       s.dataset.filled = 'full';
       return;

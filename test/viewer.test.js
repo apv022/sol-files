@@ -7,10 +7,10 @@ import { viewKind, stepIndex, swipeIntent, resist, preloadTargets, position, ope
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const items = [
   { name: 'a.jpg', path: 'P/a.jpg', size: 10 },
-  { name: 'b.png', path: 'P/b.png', size: 20 },
+  { local: true, name: 'b.png', path: 'P/b.png', size: 20 },
   { name: 'notes.md', path: 'P/notes.md', size: 30 },
   { name: 'paper.pdf', path: 'P/paper.pdf', size: 40 },
-  { name: 'c.webp', path: 'P/c.webp', size: 50 },
+  { local: true, name: 'c.webp', path: 'P/c.webp', size: 50 },
 ];
 const open = (i, extra = {}) => openViewer(items, i, { src: () => PNG, duration: 0, history: false, ...extra });
 const meta = () => document.querySelector('.viewer .v-meta').textContent;
@@ -169,4 +169,14 @@ test('Back closes the viewer', async () => {
   history.back();
   await closed;
   assert.ok(v.closed && !document.querySelector('.viewer'));
+});
+
+test('opening one image does not load an online-only neighbour', () => {
+  const v = open(1);
+  try {
+    assert.deepEqual(preloadTargets(items, 1), []);
+    assert.ok(!v.slots.get(0).querySelector('img'));
+    key('ArrowLeft');
+    assert.ok(v.slots.get(0).querySelector('img'));
+  } finally { v.close(); }
 });

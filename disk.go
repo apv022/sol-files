@@ -66,15 +66,24 @@ func (a *App) loadState() {
 }
 
 func (a *App) saveState() {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
 	a.mu.RLock()
-	b, err := json.Marshal(persisted{Index: a.index, Keep: a.keep, Noticed: a.noticed, Dirs: a.dirsMade, Asked: a.sends.asked})
+	err := a.persistLocked(a.keep)
 	a.mu.RUnlock()
-	if err != nil || a.data == "" {
-		return
-	}
-	if err := writeFileAtomic(a.statePath(), b, 0o600); err != nil {
+	if err != nil {
 		a.logf("files: save state: %v", err)
 	}
+}
+
+// persistLocked writes a candidate policy before reporting success. Hold
+// saveMu before mu so an older timer cannot overwrite the new preference.
+func (a *App) persistLocked(keep map[string]bool) error {
+	b, err := json.Marshal(persisted{Index: a.index, Keep: keep, Noticed: a.noticed, Dirs: a.dirsMade, Asked: a.sends.asked})
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(a.statePath(), b, 0600)
 }
 
 // markDirty schedules a state save (debounced).
@@ -121,14 +130,13 @@ func (a *App) isKept(p string) bool {
 }
 
 func (a *App) keptLocked(p string) bool {
-	best, val := -1, false
-	for k, v := range a.keep {
-		if under(p, k) && len(k) > best {
-			best, val = len(k), v
+	for k := p; ; k = parentOf(k) {
+		if v, ok := a.keep[k]; ok {
+			return v
 		}
-	}
-	if best >= 0 {
-		return val
+		if k == "" {
+			break
+		}
 	}
 	if under(p, sharedDir) {
 		return false

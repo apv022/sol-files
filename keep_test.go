@@ -140,3 +140,39 @@ func TestAndroidDefaults(t *testing.T) {
 		t.Error("a pinned folder is not kept on the phone")
 	}
 }
+
+func TestOnDemandKeepsExistingCopies(t *testing.T) {
+	w := newWorld()
+	a, b := startNode(t, w.a1, nil), startNode(t, w.a2, nil)
+	a.write(t, "Big/current.txt", "current")
+	a.write(t, "Big/Keep/pinned.txt", "pinned")
+	waitFor(t, "replicas", func() bool { return b.has("Big/current.txt", "current") && b.has("Big/Keep/pinned.txt", "pinned") })
+	b.must(t, "files.keep", map[string]any{"path": "Big/Keep", "keep": true})
+	arg := map[string]any{"path": "Big"}
+	if _, code := b.act(t, "files.ondemand", arg, true); code != 200 || !b.app.isKept("Big") {
+		t.Fatal("dry run changed folder")
+	}
+	b.must(t, "files.ondemand", arg)
+	b.restart(t, w.a2)
+	if !b.has("Big/current.txt", "current") || !b.has("Big/Keep/pinned.txt", "pinned") {
+		t.Fatal("lost existing copies")
+	}
+	a.write(t, "Big/new.txt", "remote")
+	a.write(t, "Big/Keep/more.txt", "keep")
+	a.write(t, "Ordinary/normal.txt", "normal")
+	waitFor(t, "folder choices", func() bool {
+		return len(b.list(t, "Big")) == 3 && b.has("Ordinary/normal.txt", "normal") && b.has("Big/Keep/more.txt", "keep")
+	})
+	if !b.gone("Big/new.txt") {
+		t.Fatal("unexpected materialisation")
+	}
+	b.must(t, "files.keep", map[string]any{"path": "Big", "keep": true})
+	if !b.has("Big/new.txt", "remote") {
+		t.Fatal("Keep did not download")
+	}
+	for _, p := range []string{"", "Notes", "Shared", "Big/current.txt", ".sol"} {
+		if _, code := b.act(t, "files.ondemand", map[string]any{"path": p}, false); code == 200 {
+			t.Error("unsafe folder", p)
+		}
+	}
+}

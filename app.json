@@ -37,6 +37,8 @@
      "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}, "people": {"type": "array", "items": {"type": "string"}}}}, "effect": "write"},
     {"name": "files.shared", "description": "Folders shared with me and folders I share.",
      "input": {"type": "object"}, "effect": "read"},
+    {"name": "files.ondemand", "description": "Download new files in a personal folder on open on this device. Preserve current copies, pins and nested folder choices.",
+     "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}, "effect": "write"},
     {"name": "files.keep", "description": "Keep a folder on this device (true) or make it online only (false).",
      "input": {"type": "object", "required": ["path", "keep"], "properties": {"path": {"type": "string"}, "keep": {"type": "boolean"}}}, "effect": "write"},
     {"name": "files.conflicts", "description": "Files where two devices edited the same version.",

@@ -113,6 +113,7 @@ type App struct {
 	lastErr    string
 	busy       int
 	stats      Stats
+	saveMu     sync.Mutex // serializes snapshots and atomic renames
 	saveT      *time.Timer
 
 	sends *sendState

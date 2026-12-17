@@ -27,7 +27,7 @@ export const backend = {
 };
 
 const parentOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
-const entry = (p, f) => ({ name: p.split('/').pop(), path: p, type: f.type, size: f.size || 0, mtime: now - 3600e3, local: true, kept: true,
+const entry = (p, f) => ({ name: p.split('/').pop(), path: p, type: f.type, size: f.size || 0, mtime: now - 3600e3, local: f.local ?? true, kept: true,
   items: f.type === 'dir' ? [...backend.files.keys()].filter((k) => parentOf(k) === p).length : undefined });
 const check = (p) => {
   if (backend.fail.has(p)) throw new FakeError('forbidden', backend.fail.get(p));
@@ -46,6 +46,7 @@ export async function call(action, args = {}) {
   backend.calls.push({ action, args: JSON.parse(JSON.stringify(args)) });
   await Promise.resolve();
   switch (action) {
+    case 'files.ondemand': return { path: args.path, keep: false };
     case 'files.list': {
       const p = args.path || '';
       if (p && backend.files.get(p)?.type !== 'dir') throw new FakeError('not_found', 'no such folder');

@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,6 +64,7 @@ func (a *App) registerActions(act *sol.Actions) {
 	h("files.unshare", a.actUnshare)
 	h("files.shared", a.actShared)
 	h("files.keep", a.actKeep)
+	h("files.ondemand", a.actOnDemand)
 	h("files.conflicts", a.actConflicts)
 	h("files.resolve", a.actResolve)
 	h("files.send", a.actSend)
@@ -934,6 +936,46 @@ func (a *App) actShared(ctx context.Context, c sol.Call) (any, error) {
 		mine = append(mine, m)
 	}
 	return map[string]any{"with_me": with, "by_me": mine}, nil
+}
+
+// actOnDemand only changes the local default for new files. In particular,
+// never call evict or unpin. Older clients read these same keep overrides.
+func (a *App) actOnDemand(ctx context.Context, c sol.Call) (any, error) {
+	var in pathArg
+	if err := c.Decode(&in); err != nil {
+		return nil, bad("%v", err)
+	}
+	p, err := cleanArg(in.Path, false)
+	if err != nil {
+		return nil, err
+	}
+	if under(p, sharedDir) || under(p, "Notes") || under(p, ".sol") {
+		return nil, bad("Choose a personal folder outside Notes and Sol settings")
+	}
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	if !a.freshView(ctx).dirs[p] {
+		return nil, sol.Errorf("not_found", "No such folder")
+	}
+	if c.DryRun {
+		return plan(planItem{Op: "on-demand", Path: p, Note: "Keep existing copies and download new files on open"}), nil
+	}
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := maps.Clone(a.keep)
+	for k := range a.index {
+		if under(k, p) && a.keptLocked(k) {
+			next[k] = true
+		}
+	}
+	next[p] = false
+	if err := a.persistLocked(next); err != nil {
+		return nil, sol.Errorf("unavailable", "Could not save this folder setting. Check available space and retry.")
+	}
+	a.keep = next
+	return map[string]any{"path": p, "keep": false}, nil
 }
 
 func (a *App) actKeep(ctx context.Context, c sol.Call) (any, error) {
