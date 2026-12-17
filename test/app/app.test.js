@@ -324,7 +324,7 @@ for (const width of [320, 360]) {
     for (let i = 0; i < 60 && !main.querySelector('[data-item]'); i++) await wait(50);
     const over = () => Math.max(0, d.documentElement.scrollWidth - width, main.scrollWidth - main.clientWidth);
     const items = () => [...main.querySelectorAll('[data-item][data-path]')];
-    assert.equal(items().length, 5, 'rows drawn: ' + items().length + ' ' + (w.frameError || main.innerHTML.slice(0, 100)));
+    assert.equal(items().length, 6, 'rows drawn: ' + items().length + ' ' + (w.frameError || main.innerHTML.slice(0, 100)));
     assert.equal(main.querySelector('.selbar'), null, 'no selection: no bulk bar');
     assert.equal(over(), 0, 'rest: no overflow');
     const long = items().find((r) => r.dataset.path.length > 100);
@@ -360,15 +360,25 @@ for (const [width, zoom] of [[320, 1], [360, 1], [320, 1.6]]) {
     d.documentElement.style.fontSize = (16 * zoom) + 'px';
     for (let i = 0; i < 60 && !main.querySelector('[data-item]'); i++) await wait(50);
     const item = [...main.querySelectorAll('[data-item][data-path]')].find((r) => r.dataset.path === 'b.txt');
-    item.click();
-    await wait(100);
+    const source = '<div data-long="' + 'x'.repeat(4096) + '">text</div>\n';
+    const realFetch = w.fetch;
+    w.fetch = (url, options) => String(url).includes('preview.html')
+      ? Promise.resolve(new w.Response(source.repeat(4)))
+      : realFetch(url, options);
+    d.documentElement.style.setProperty('--safe-bottom', '24px');
+    main.querySelector('[data-path="preview.html"]').click();
+    const pre = d.querySelector('.v-text');
+    for (let i = 0; i < 40 && pre && pre.textContent !== source.repeat(4); i++) await wait(25);
+    assert.equal(pre?.textContent, source.repeat(4), 'long HTML is displayed as source');
+    assert.ok(pre.scrollHeight > pre.clientHeight && pre.clientHeight > 0, 'source scroll is bounded');
+    assert.ok(pre.scrollWidth <= pre.clientWidth + 1, 'long source wraps inside the preview');
     const bar = d.querySelector('.v-acts.v-bottom');
     assert.ok(bar?.clientHeight && bar.querySelectorAll('button').length > 1);
     assert.ok(bar.scrollWidth <= bar.clientWidth + 1, 'all preview actions fit horizontally');
     for (const button of bar.querySelectorAll('button')) {
       button.scrollIntoView({ block: 'nearest' });
       const rect = button.getBoundingClientRect();
-      assert.ok(rect.left >= 0 && rect.right <= width && rect.bottom <= w.innerHeight + 1, 'reachable ' + button.title);
+      assert.ok(rect.left >= 0 && rect.right <= width && rect.bottom <= w.innerHeight - 23, 'above gesture inset: ' + button.title);
     }
     d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
     await wait(60);
