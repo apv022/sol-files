@@ -119,3 +119,7 @@ Sol pin NOT bumped (needs APV); the bridge in Sol is inert until the pin include
 The mobile preview grid wraps actions and keeps large text scrollable above the gesture area. Recipient radios have a bounded width. make check passed. Two unisolated Firefox attempts hit a frame timeout and a marquee timing failure. With Sol’s isolated Firefox profile, 33 helper and 19 app tests passed, including preview and recipient checks at 320 and 360 px and enlarged text. Physical WebView, long HTML and gesture inset checks remain open. Persistent peer sync stays parked.
 
 Sol v0.3.0 db3a095 includes f119c17. Local browser suite passed. Bundled updates dispatch from main to Sol. Workflow lint passed. Hosted dispatch awaits SOL_DISPATCH_TOKEN. No separate app tag.
+
+## Signed Latest bundle checks
+
+Owner pushes to main that touch imported Go sources, module metadata, app.json or ui/ must pass make check before notifying Sol. Manual runs only test the app. Local make check and actionlint passed. Add SOL_DISPATCH_TOKEN to this repo’s Actions secrets for live bundle-changed dispatch (apv022 identity, Contents write on apv022/sol only). Verify the next product push updates Sol’s pin.

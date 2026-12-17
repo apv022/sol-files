@@ -2,19 +2,41 @@ name: Signed Latest
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**', '.github/**', 'scripts/release/**']
+    # Imported packages and embedded assets. cmd/ contains development servers.
+    paths: ['**/*.go', '!**/*_test.go', '!cmd/**', '!test/**', '!testdata/**', 'go.mod', 'go.sum', 'app.json', 'ui/**']
+  workflow_dispatch: {} # checks only
 permissions:
   contents: read
 concurrency:
-  group: signed-latest
+  group: signed-latest-${{ github.event_name }}
   cancel-in-progress: false
 jobs:
-  release:
+  check:
     if: github.repository == 'apv022/sol-files' && github.ref_name == github.event.repository.default_branch && github.actor == 'apv022'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make check
+        env:
+          SOL_NO_BROWSER: '1'
+  release:
+    needs: check
+    if: github.event_name == 'push'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # No checkout or app code on this runner.
       - name: Request a Sol build from current bundle heads
         env:
           GH_TOKEN: ${{ secrets.SOL_DISPATCH_TOKEN }}
-        run: gh api -X POST repos/apv022/sol/dispatches -f event_type=bundle-changed
+        run: |
+          : "${GH_TOKEN:?Missing SOL_DISPATCH_TOKEN in repository Actions secrets}"
+          gh api -X POST repos/apv022/sol/dispatches -f event_type=bundle-changed
