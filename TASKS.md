@@ -161,3 +161,27 @@ counting, and processes Bob's disk edit before checking the unchanged count,
 original bytes and skipped edit. Race runs passed 20 each with the Linux watcher,
 scan fallback and delayed scan. Sol 50536689183 job 155935062269 still needs a
 macOS rerun. The Linux trace does not establish the cause on that runner.
+
+## Backlog triage (2026-12-19, local)
+
+- Reproduced and fixed in the app. Web Share sent an HTTP failure body as
+  file bytes. Android could prepare a replacement between listing and handoff.
+  The UI now requests a versioned download, rejects errors and checks the
+  prepared blob against the selection. Both browser tests failed before the fix.
+  The edge-scroll test now waits for observable progress with a deadline after
+  a loaded run only advanced 69 px in 600 ms. Original assertions remain.
+- Superseded. Preview wrapping, selection bar, recipient layout, exclusive
+  writes, Send a copy and single-file native handoff UI already exist. Earlier
+  beta pin and provider notes are historical. Use the actual bundled revision
+  when checking a build. Long HTML and gesture inset simulations are covered.
+- Open features. Drag onto a folder needs a drop target. Persistent individual
+  file sharing, freshness and offline labels stay deferred. The touch-to-mouse
+  context menu issue belongs to the shared kit. Keep Anchor-only writing off.
+- Unverified. Physical Android preview, zoom, selection, keep, nested provider
+  visibility, scoped URI grants, cancellation and retry, separate-device peer
+  edits, scoped Raygent creation, mixed-version hardware rollback and verified
+  Anchor receipts remain open. Hosted dispatch and pin verification belong to
+  the release owner. No dispatch or pin changes here.
+- Checks. make check and Chromium 34 helper + 25 app tests passed. Real disposable
+  daemons passed scripts/share-two-identities.sh (7 checks). Browser bridge
+  fixtures do not prove system chooser behavior.

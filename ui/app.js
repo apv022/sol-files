@@ -624,7 +624,9 @@ async function viewerAct(act, e, v) {
   if (act === 'open-failed') return toast('Could not open it here; try Download', { kind: 'error' });
   if (act === 'share') {
     try {
-      const blob = await (await fetch(rawURL(e))).blob();
+      const response = await fetch(rawURL(e, true), { cache: 'no-store' });
+      if (!response.ok) throw new Error('Could not fetch this file. Refresh and try again.');
+      const blob = await response.blob();
       await navigator.share({ files: [new File([blob], e.name, { type: blob.type })], title: e.name });
     } catch (err) { if (err.name !== 'AbortError') fail(err); }
     return;
@@ -665,6 +667,7 @@ async function shareToApp(e) {
   try {
     const r = await call('files.share_app', { path: e.path });
     if (!active) return;
+    if (e.blob && e.blob !== r.blob) throw new Error('This file changed. Reopen it before sharing.');
     // Until this handoff, bridge events can only belong to a previous request.
     addEventListener('sol-share-app', onEvent);
     if (!window.SolAndroid.shareFile(r.url, r.mime, r.name)) throw new Error('Share to another app is not available here');

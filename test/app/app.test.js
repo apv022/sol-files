@@ -227,7 +227,8 @@ test('a marquee scrolls the list at the edge and keeps selecting', async () => {
   ptr($main, 'pointermove', first.left + 40, first.top + 30);
   ptr($main, 'pointermove', first.left + 40, Math.min(mr.bottom, innerHeight) - 2);
   const visible = sel().length;
-  await wait(600);
+  const deadline = performance.now() + 3000;
+  while (($main.scrollTop <= 100 || sel().length <= visible) && performance.now() < deadline) await wait(30);
   ptr($main, 'pointerup', first.left + 40, Math.min(mr.bottom, innerHeight) - 2, { buttons: 0 });
   assert.ok($main.scrollTop > 100, 'scrolled: ' + $main.scrollTop);
   assert.ok(sel().length > visible, `selection grew while scrolling (${visible} -> ${sel().length})`);
@@ -527,5 +528,61 @@ test('online-only share can retry after chooser dismissal and ignores old progre
   } finally {
     ready();
     delete window.SolAndroid;
+  }
+});
+
+test('Android share refuses a revision changed since the listing', async () => {
+  await reset();
+  let opened = 0;
+  window.SolAndroid = { shareFile() { opened++; return true; } };
+  try {
+    rightClick(row('a.txt'));
+    await wait(40);
+    backend.files.get('a.txt').blob = 'replacement';
+    menuItem('Share to another app…').click();
+    await wait(100);
+    assert.equal(opened, 0);
+    assert.ok(lastToast().includes('changed'), lastToast());
+  } finally {
+    dispatchEvent(new CustomEvent('sol-share-app', { detail: { state: 'ready' } }));
+    delete window.SolAndroid;
+  }
+});
+
+test('Web Share never hands an error body to another app', async () => {
+  await reset();
+  const original = window.fetch;
+  const shared = [];
+  const restore = ['share','canShare'].map(k => Object.getOwnPropertyDescriptor(navigator,k));
+  Object.defineProperties(navigator, {
+    canShare: { configurable:true, value:() => true },
+    share: { configurable:true, value:({files}) => shared.push(files[0]) },
+  });
+  try {
+    click(row('a.txt'));
+    await settle();
+    const button = document.querySelector('[data-v-act="share"]');
+    let request;
+    window.fetch = async url => {
+      request = new URL(url,location.href);
+      return new Response('offline', {status:503});
+    };
+    button.click();
+    await wait(60);
+    assert.equal(shared.length,0);
+    assert.equal(request.searchParams.get('download'),'1');
+    assert.equal(request.searchParams.get('v'),'h');
+    window.fetch = async () => new Response('original');
+    button.click();
+    await wait(60);
+    assert.equal(shared.length,1);
+    assert.equal(await shared[0].text(),'original');
+  } finally {
+    window.fetch = original;
+    ['share','canShare'].forEach((k,i) => {
+      if (restore[i]) Object.defineProperty(navigator,k,restore[i]);
+      else delete navigator[k];
+    });
+    key(document.body,'Escape');
   }
 });

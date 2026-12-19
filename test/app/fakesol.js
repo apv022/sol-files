@@ -28,7 +28,7 @@ export const backend = {
 };
 
 const parentOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
-const entry = (p, f) => ({ name: p.split('/').pop(), path: p, type: f.type, size: f.size || 0, mtime: now - 3600e3, local: f.local ?? true, kept: true,
+const entry = (p, f) => ({ name: p.split('/').pop(), path: p, type: f.type, blob: f.blob || 'h', size: f.size || 0, mtime: now - 3600e3, local: f.local ?? true, kept: true,
   items: f.type === 'dir' ? [...backend.files.keys()].filter((k) => parentOf(k) === p).length : undefined });
 const check = (p) => {
   if (backend.fail.has(p)) throw new FakeError('forbidden', backend.fail.get(p));
@@ -72,7 +72,7 @@ export async function call(action, args = {}) {
       if (backend.files.get(args.path).type !== 'file') throw new FakeError('bad_request', 'folder');
       if (backend.offline) throw new FakeError('unavailable', 'this file cannot be fetched right now: the device that has it is offline. Try again when it is back');
       const name = args.path.split('/').pop();
-      return { path: args.path, name, mime: 'text/csv', size: backend.files.get(args.path).size, ready: true, url: '/raw?path=' + encodeURIComponent(args.path) + '&v=h&download=1' };
+      return { path: args.path, name, blob: backend.files.get(args.path).blob || 'h', mime: 'text/csv', size: backend.files.get(args.path).size, ready: true, url: '/raw?path=' + encodeURIComponent(args.path) + '&v=h&download=1' };
     }
     case 'files.trash_restore': return { restored: [] };
     case 'files.shared': return { with_me: [], by_me: backend.shared };
