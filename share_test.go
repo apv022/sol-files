@@ -34,7 +34,9 @@ func TestShareReadOnlyToBob(t *testing.T) {
 	alice.write(t, "Photos/a.jpg", "0123456789abcdef")
 	alice.write(t, "Photos/sub/b.txt", "bee")
 	alice.write(t, "Notes/secret.md", "private")
-	alice.settle(t)
+	if err := alice.app.Rescan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
 	// Not shared yet: Bob sees nothing.
 	if got := bob.list(t, ""); len(got) != 0 {
@@ -106,9 +108,24 @@ func TestShareReadOnlyToBob(t *testing.T) {
 	})
 
 	// An edit Bob makes on disk to a read-only share is not published and not welcomed back.
-	alice.settle(t) // her own scan may still be publishing the empty folder left by the delete
+	// The first scan sees sub before publishing the missing child. A second
+	// pass records the now-empty directory, even if the watcher is idle.
+	if err := alice.app.Rescan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "owner published empty Photos/sub", func() bool {
+		for _, e := range treeEntries(t, alice.api.API, w.alice.ID) {
+			if e.Op == opMkdir && e.Path == "Photos/sub" {
+				return true
+			}
+		}
+		return false
+	})
 	before := len(treeEntries(t, alice.api.API, w.alice.ID))
 	bob.write(t, "Shared/alice/Photos/a.jpg", "BOB WAS HERE")
+	if err := bob.app.Rescan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	bob.settle(t)
 	if !alice.has("Photos/a.jpg", "UPDATED") || len(treeEntries(t, alice.api.API, w.alice.ID)) != before {
 		t.Fatalf("a read-only share leaked an edit back: alice has=%v entries %d->%d", alice.has("Photos/a.jpg", "UPDATED"), before, len(treeEntries(t, alice.api.API, w.alice.ID)))

@@ -150,3 +150,14 @@ previews can request remote bytes. Keep automatic Anchor-only uploads disabled
 until every target can enforce the policy, including after rollback. Test
 interrupted uploads, verified Anchor acknowledgement, source retention and
 offline reopening on hardware before enabling the writer.
+
+## Owner feed timing (local, 2026-12-19)
+
+Linux scan-only reproduction with a 180 ms owner period and initial explicit scan
+failed 6/6. A trace showed mkdir Photos/sub after the snapshot, 7 to 8 entries.
+A slower first scan also missed Notes/secret.md. TestShareReadOnlyToBob now
+rescans the initial tree, requires the empty directory on Alice's feed before
+counting, and processes Bob's disk edit before checking the unchanged count,
+original bytes and skipped edit. Race runs passed 20 each with the Linux watcher,
+scan fallback and delayed scan. Sol 50536689183 job 155935062269 still needs a
+macOS rerun. The Linux trace does not establish the cause on that runner.
