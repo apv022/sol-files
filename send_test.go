@@ -205,7 +205,10 @@ func TestSendDryRun(t *testing.T) {
 	bob := startNode(t, w.b1, nil)
 	w.bob.Install(bob.app.manifest, bob.app.Handler())
 	alice.write(t, "a.txt", "a")
-	alice.settle(t)
+	waitFor(t, "a.txt indexed before dry run", func() bool {
+		f := alice.app.getView().files["a.txt"]
+		return f != nil && f.Blob == blobOf("a")
+	})
 	out, code := alice.act(t, "files.send", map[string]any{"paths": []string{"a.txt"}, "person": "bob", "note": "hi"}, true)
 	if code != 200 || out["dry_run"] != true {
 		t.Fatalf("dry run: %d %v", code, out)

@@ -131,8 +131,14 @@ func (n *node) write(t *testing.T, p, content string) {
 
 func (n *node) writeAt(t *testing.T, p, content string, mtime time.Time) {
 	t.Helper()
-	n.write(t, p, content)
-	if err := os.Chtimes(n.path(p), mtime, mtime); err != nil {
+	// A scan between WriteFile and Chtimes would publish a different
+	// timestamp. Expose the fixture as one edit with its intended mtime.
+	tmp := p + tempSuffix
+	n.write(t, tmp, content)
+	if err := os.Chtimes(n.path(tmp), mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(n.path(tmp), n.path(p)); err != nil {
 		t.Fatal(err)
 	}
 }

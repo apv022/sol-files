@@ -185,3 +185,22 @@ macOS rerun. The Linux trace does not establish the cause on that runner.
 - Checks. make check and Chromium 34 helper + 25 app tests passed. Real disposable
   daemons passed scripts/share-two-identities.sh (7 checks). Browser bridge
   fixtures do not prove system chooser behavior.
+
+## Scan-only fixture follow-up (2026-12-19)
+
+The hosted macOS log for Sol job 155935062269 shows Alice still had the
+expected bytes and 7 entries became 8 at share_test.go:114. Linux reproduced
+the same signature with a late mkdir. The hosted log does not name the event.
+
+At 6f81be8 the scan-only shuffled suite also caught TestTwoDevicesConverge
+publishing a fixture before Chtimes. With a 100 ms gap that failed 4/4.
+Stage timestamped edits with the ignored temporary suffix and rename only
+after setting the time. The original mtime assertion passed 10/10 with the gap.
+
+With a 180 ms scan period both the upstream and 515702d revisions raced
+the agent-delete and Send dry runs and the online-only folder listing.
+Wait for indexed hashes and the recipient's exact listing instead of
+assuming the debounce delay proves publication. Two delayed full package
+runs passed (140 top-level cases), as did two shuffled fallback suites,
+make check, Darwin arm64 test compilation and 34 + 25 browser checks.
+Native macOS execution is still pending. No production timing change.

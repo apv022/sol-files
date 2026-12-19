@@ -211,7 +211,10 @@ func TestAgentDeleteNeedsApprovalThroughMemsol(t *testing.T) {
 	a := startNode(t, w.a1, nil)
 	w.alice.Install(a.app.manifest, a.app.Handler())
 	a.write(t, "important.txt", "keep me")
-	a.settle(t)
+	waitFor(t, "important.txt indexed before dry run", func() bool {
+		f := a.app.getView().files["important.txt"]
+		return f != nil && f.Blob == blobOf("keep me")
+	})
 	ctx := context.Background()
 	me := w.a1.Client(appID)
 	agent := me.AsAgent("agent-1")

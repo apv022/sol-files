@@ -101,8 +101,9 @@ func TestDesktopKeepsByDefaultAndCanGoOnlineOnly(t *testing.T) {
 		t.Fatal("not evicted")
 	}
 	a.write(t, "Big/g.bin", "more")
-	a.settle(t)
-	b.must(t, "files.status", map[string]any{})
+	waitFor(t, "online-only device lists both files", func() bool {
+		return strings.Join(b.list(t, "Big"), ",") == "f.bin,g.bin"
+	})
 	if !b.gone("Big/g.bin") {
 		t.Fatal("online-only folder received a file")
 	}
