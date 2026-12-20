@@ -65,6 +65,7 @@ func (a *App) applyEntry(addr string, e sol.Entry) {
 		st.Last = e.Time
 		switch b.Op {
 		case opShare:
+			a.own.protect(b.Path)
 			a.applyShare(b)
 		case opUnshare:
 			a.applyUnshare(b)

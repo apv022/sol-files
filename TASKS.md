@@ -204,3 +204,13 @@ assuming the debounce delay proves publication. Two delayed full package
 runs passed (140 top-level cases), as did two shuffled fallback suites,
 make check, Darwin arm64 test compilation and 34 + 25 browser checks.
 Native macOS execution is still pending. No production timing change.
+
+## Reviewed history recovery and slow downloads
+
+- Files supplies the private tree recovery plan to Sol's local manager review.
+  Restore only unambiguous live metadata absent from active chains. Skip share
+  boundaries, deletes, moves, conflicts and reserved paths. Never reauthorize
+  an old writer. Verify byte availability separately through Files.
+- A blocked blob read no longer serializes the on-demand preference behind
+  the full reconcile. Recheck the preference before committing downloaded bytes.
+  Test status, on-demand and existing copies while GetBlob is paused.

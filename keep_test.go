@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOnlineOnlyStreamsByHashAndKeepToggles(t *testing.T) {
@@ -175,5 +176,53 @@ func TestOnDemandKeepsExistingCopies(t *testing.T) {
 		if _, code := b.act(t, "files.ondemand", map[string]any{"path": p}, false); code == 200 {
 			t.Error("unsafe folder", p)
 		}
+	}
+}
+
+type holdFetch struct{ started, resume chan struct{} }
+
+func TestOnDemandDuringFetch(t *testing.T) {
+	w := newWorld()
+	a, b := startNode(t, w.a1, nil), startNode(t, w.a2, nil)
+	a.write(t, "Archive/kept", "retained")
+	waitFor(t, "existing", func() bool { return b.has("Archive/kept", "retained") })
+	x := &holdFetch{make(chan struct{}), make(chan struct{})}
+	b.api.hold.Store(x)
+	a.write(t, "Archive/queued", "queued")
+	select {
+	case <-x.started:
+	case <-time.After(5 * time.Second):
+		close(x.resume)
+		t.Fatal("no fetch")
+	}
+	done := make(chan string, 1)
+	go func() {
+		for _, name := range []string{"files.status", "files.ondemand"} {
+			var arg any = map[string]any{}
+			if name == "files.ondemand" {
+				arg = map[string]any{"path": "Archive"}
+			}
+			if _, code := b.act(t, name, arg, false); code != 200 {
+				done <- name
+				return
+			}
+		}
+		done <- ""
+	}()
+	select {
+	case failed := <-done:
+		close(x.resume)
+		if failed != "" {
+			t.Fatal(failed)
+		}
+	case <-time.After(2 * time.Second):
+		close(x.resume)
+		<-done
+		t.Fatal("actions blocked behind blob")
+	}
+	b.app.syncMu.Lock()
+	b.app.syncMu.Unlock()
+	if !b.has("Archive/kept", "retained") || !b.gone("Archive/queued") || b.app.isKept("Archive/queued") {
+		t.Fatal("changed existing copy or installed queued file")
 	}
 }

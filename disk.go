@@ -705,6 +705,14 @@ func (a *App) materialise(ctx context.Context, p string, f *vfile) error {
 	if err == nil && "sha256:"+hex.EncodeToString(h.Sum(nil)) != f.Blob {
 		err = fmt.Errorf("blob content does not match its hash")
 	}
+	// A user may have switched to on-demand while the bytes were in
+	// flight. Serialize this final check through rename and index update
+	// with the preference snapshot. Never wait on the network under saveMu.
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	if !a.isKept(p) {
+		return os.Remove(tname)
+	}
 	// What the index records is read from the temp file before the rename, not from full
 	// after it: if the person renames the folder in that instant, full no longer exists, the
 	// index would miss the file, and the next pass would write it again at the old path,

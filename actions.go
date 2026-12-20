@@ -952,8 +952,8 @@ func (a *App) actOnDemand(ctx context.Context, c sol.Call) (any, error) {
 	if under(p, sharedDir) || under(p, "Notes") || under(p, ".sol") {
 		return nil, bad("Choose a personal folder outside Notes and Sol settings")
 	}
-	a.syncMu.Lock()
-	defer a.syncMu.Unlock()
+	// A reconcile can be waiting on a remote blob while holding syncMu.
+	// Serialize the policy with the final disk commit only, via saveMu.
 	if !a.freshView(ctx).dirs[p] {
 		return nil, sol.Errorf("not_found", "No such folder")
 	}

@@ -94,9 +94,10 @@ func (v version) newer(o version) bool {
 // started from the same base (a conflict) and all of them survive. Folding is order independent
 // for entries that arrive in causal order, which a signed per-device chain guarantees.
 type Tree struct {
-	files map[string][]version
-	dirs  map[string]int64
-	rev   uint64
+	protected map[string]bool // historical delete, move and share boundaries for late seeds
+	files     map[string][]version
+	dirs      map[string]int64
+	rev       uint64
 
 	cache    map[string]resolved
 	cacheRev uint64
@@ -136,6 +137,18 @@ type resolved struct {
 // Apply folds one entry into the tree. path prefix mapping is the caller's job; invalid paths
 // are ignored (they cannot be written to disk on every platform).
 func (t *Tree) Apply(device, from string, seq uint64, b body) {
+	switch b.Op {
+	case opSeed:
+		if from == "" {
+			t.seed(device, seq, b)
+		}
+		return
+	case opDelete:
+		t.protect(b.Path)
+	case opMove:
+		t.protect(b.Path)
+		t.protect(b.To)
+	}
 	c := change{device: device, from: from, seq: seq, at: b.At, b: b}
 	if c.at <= 0 {
 		c.at = b.Mtime // entries written before At existed

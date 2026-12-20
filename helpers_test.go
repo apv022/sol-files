@@ -24,6 +24,7 @@ import (
 type flaky struct {
 	sol.API
 	down atomic.Bool
+	hold atomic.Pointer[holdFetch]
 }
 
 func (f *flaky) err() error {
@@ -59,6 +60,14 @@ func (f *flaky) PutBlob(ctx context.Context, r io.Reader, n string) (sol.BlobInf
 func (f *flaky) GetBlob(ctx context.Context, h string, o sol.BlobOptions) (io.ReadCloser, error) {
 	if e := f.err(); e != nil {
 		return nil, e
+	}
+	if x := f.hold.Swap(nil); x != nil {
+		close(x.started)
+		select {
+		case <-x.resume:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	return f.API.GetBlob(ctx, h, o)
 }
