@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apv022/sol/sdk/go/sol"
@@ -577,17 +578,23 @@ func (a *App) settle(ctx context.Context, j *job, paths []string) {
 }
 
 // testStage, set only by tests, runs at the named moments of an offload.
-var testStage func(string)
+var testStage atomic.Pointer[func(string)]
 
 func stage(name string) {
-	if testStage != nil {
-		testStage(name)
+	if fn := testStage.Load(); fn != nil {
+		(*fn)(name)
 	}
 }
 
 // SetTestStage installs a hook that runs in the middle of an offload: "marked" (the change is on
 // disk, the files are not gone yet) and "removed". Tests only.
-func SetTestStage(fn func(string)) { testStage = fn }
+func SetTestStage(fn func(string)) {
+	if fn == nil {
+		testStage.Store(nil)
+		return
+	}
+	testStage.Store(&fn)
+}
 
 // kickPath has the loop look at a path of the folder again.
 func (a *App) kickPath(p string) {
@@ -722,11 +729,13 @@ func (a *App) bringBatch(ctx context.Context, j *job, paths []string) (wait *sol
 		for _, p := range byBlob[h] {
 			switch {
 			case answered && u.State == sol.OffloadRestored:
-				a.putBack(ctx, j, p)
+				if !a.putBack(ctx, j, p) && wait == nil {
+					wait = &sol.FileOffload{Reason: sol.OffloadFailed, Message: "Sol is not answering"}
+				}
 			case ctx.Err() != nil:
 			case !answered:
 				wait = &sol.FileOffload{Reason: sol.OffloadFailed, Message: "Sol is not answering"}
-			case u.Reason == sol.OffloadMissing || u.Reason == sol.OffloadStalled:
+			case u.Reason == sol.OffloadMissing || u.Reason == sol.OffloadStalled || u.Reason == sol.OffloadOffline:
 				a.item(j, p, func(it *sol.FileOffload) { it.State, it.Have = sol.OffloadWaiting, 0 })
 				if wait == nil {
 					wait = &sol.FileOffload{Reason: sol.OffloadOffline, Message: a.holderMessage(p)}
@@ -749,12 +758,12 @@ func (a *App) holderMessage(p string) string {
 }
 
 // putBack writes a file the daemon has again into the folder and makes it one that is kept
-// here.
-func (a *App) putBack(ctx context.Context, j *job, p string) {
+// here. It reports false when that has to be tried again.
+func (a *App) putBack(ctx context.Context, j *job, p string) bool {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
 	if !a.item(j, p, func(*sol.FileOffload) {}) {
-		return // cancelled: it stays online only, with a cached copy
+		return true // cancelled: it stays online only, with a cached copy
 	}
 	a.mu.Lock()
 	delete(a.away, p)
@@ -767,22 +776,28 @@ func (a *App) putBack(ctx context.Context, j *job, p string) {
 	f := a.getView().files[p]
 	if f == nil {
 		a.keepItem(j, p, sol.OffloadChanged, "it is no longer there")
-		return
+		return true
 	}
 	if e, ok := a.idx(p); !ok || e.Blob != f.Blob {
 		if _, err := os.Lstat(a.disk(p)); err == nil {
 			_ = a.localChange(ctx, p) // something is there already: that is a change of its own
 		} else if err := a.materialise(ctx, p, f); err != nil {
+			var disk *fs.PathError
+			if ctx.Err() != nil || transient(err) && !noRoom(err) && !errors.As(err, &disk) {
+				a.item(j, p, func(it *sol.FileOffload) { it.State, it.Have = sol.OffloadWaiting, 0 })
+				return false
+			}
 			reason, msg := sol.OffloadFailed, "could not write it into the folder"
 			if noRoom(err) {
 				reason, msg = sol.OffloadFull, "not enough free space"
 			}
 			a.logf("files: write %s: %v", p, err)
 			a.keepItem(j, p, reason, msg)
-			return
+			return true
 		}
 	}
 	a.item(j, p, func(it *sol.FileOffload) { it.State, it.Have = sol.OffloadRestored, 0 })
+	return true
 }
 
 // followMoves keeps offloaded files online only when they were renamed on another device. A
