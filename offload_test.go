@@ -576,6 +576,28 @@ func TestOffloadCheck(t *testing.T) {
 	if out["checked"].(float64) != 2 || out["ok"].(float64) != 2 {
 		t.Fatalf("check: %v", out)
 	}
+	// An older Files that ran in between forgot which files were offloaded; Sol did not.
+	a.app.Stop()
+	b, err := os.ReadFile(a.app.statePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]json.RawMessage
+	if err := json.Unmarshal(b, &st); err != nil || st["away"] == nil {
+		t.Fatalf("state: %s %v", b, err)
+	}
+	delete(st, "away")
+	b, _ = json.Marshal(st)
+	if err := os.WriteFile(a.app.statePath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.restart(t, w.a1)
+	if out = a.must(t, "files.offload_check", map[string]any{"paths": []string{"Music"}}); out["ok"].(float64) != 2 {
+		t.Fatalf("check after an older Files: %v", out)
+	}
+	if !a.gone("Music/one.mp3") {
+		t.Fatal("an older Files in between brought it back")
+	}
 	w.a2.SetOnline(false)
 	out = a.must(t, "files.offload_check", map[string]any{"paths": []string{"Music/one.mp3"}})
 	if out["ok"].(float64) != 0 || len(out["problems"].([]any)) != 1 {

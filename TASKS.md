@@ -214,3 +214,11 @@ Native macOS execution is still pending. No production timing change.
 - A blocked blob read no longer serializes the on-demand preference behind
   the full reconcile. Recheck the preference before committing downloaded bytes.
   Test status, on-demand and existing copies while GetBlob is paused.
+
+## Offloading
+
+- [x] files.offload and friends, jobs that survive a restart, the UI (device picker, progress,
+  what stayed and why). `Remove local copies…` gave way to it: it freed only the folder's copy
+  and checked nothing. `files.keep {keep: false}` still works for the CLI and other apps.
+- [x] files.keep forgot the files in its index half a second after it removed them; a crash in
+  between published their deletion. The index is now on disk first.

@@ -1242,8 +1242,8 @@ func (a *App) actOffloadCheck(ctx context.Context, c sol.Call) (any, error) {
 	byBlob := map[string][]string{}
 	var hs []string
 	for _, f := range fs {
-		if dev == "" && !a.offloadedAlready(f.Path, f.Blob) {
-			continue
+		if _, here := a.idx(f.Path); dev == "" && here {
+			continue // not offloaded
 		}
 		if byBlob[f.Blob] == nil {
 			hs = append(hs, f.Blob)
@@ -1261,6 +1261,9 @@ func (a *App) actOffloadCheck(ctx context.Context, c sol.Call) (any, error) {
 	checked, okay, problems := 0, 0, []sol.FileOffload{}
 	for _, u := range res {
 		for _, p := range byBlob[u.Hash] {
+			if dev == "" && u.Reason == sol.OffloadMissing && !a.offloadedAlready(p, u.Hash) {
+				continue // online only without having been offloaded: nobody promised anything
+			}
 			checked++
 			if u.State == sol.OffloadConfirmed {
 				okay++

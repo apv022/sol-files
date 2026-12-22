@@ -11,12 +11,24 @@ export const backend = {
   fail: new Map(),
   shared: [], // files.shared by_me
   people: [], // contacts for people()
+  devices: [], // files.offload_devices
+  jobSeq: 0,
+  jobs: [], // files.offload_status, newest first
+  news: null, // resolves the next files.offload_status that waits
   offline: false, // files.share_app: the source device is unreachable
   files: new Map(), // path -> {type, size}
+  /** Changes a job and answers whoever waits for news of it. */
+  change(id, o) {
+    const j = this.jobs.find((x) => x.id === id);
+    Object.assign(j, o, { rev: j.rev + 1 });
+    this.news?.();
+  },
   reset(paths) {
     this.calls = [];
     this.fail = new Map();
     this.offline = false;
+    this.devices = [];
+    this.jobs = [];
     this.shareDelay = null;
     this.files = new Map();
     for (const p of paths) {
@@ -29,7 +41,7 @@ export const backend = {
 
 const parentOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
 const entry = (p, f) => ({ name: p.split('/').pop(), path: p, type: f.type, blob: f.blob || 'h', size: f.size || 0, mtime: now - 3600e3, local: f.local ?? true, kept: true,
-  items: f.type === 'dir' ? [...backend.files.keys()].filter((k) => parentOf(k) === p).length : undefined });
+  held_by_name: f.held_by_name, offloaded: f.offloaded, items: f.type === 'dir' ? [...backend.files.keys()].filter((k) => parentOf(k) === p).length : undefined });
 const check = (p) => {
   if (backend.fail.has(p)) throw new FakeError('forbidden', backend.fail.get(p));
   if (!backend.files.has(p)) throw new FakeError('not_found', 'nothing at ' + p);
@@ -74,6 +86,23 @@ export async function call(action, args = {}) {
       const name = args.path.split('/').pop();
       return { path: args.path, name, blob: backend.files.get(args.path).blob || 'h', mime: 'text/csv', size: backend.files.get(args.path).size, ready: true, url: '/raw?path=' + encodeURIComponent(args.path) + '&v=h&download=1' };
     }
+    case 'files.offload_devices': return { devices: backend.devices };
+    case 'files.offload': case 'files.bring_back': {
+      for (const p of args.paths) check(p);
+      const j = { id: 'off-' + ++backend.jobSeq, kind: action === 'files.offload' ? 'offload' : 'bring_back', state: 'running', rev: 1,
+        device: args.device, device_name: backend.devices.find((d) => d.id === args.device)?.name, files: 2, done: 0, kept: 0, bytes: 200, done_bytes: 0, freed: 0, items: [] };
+      backend.jobs.unshift(j);
+      return { ...j };
+    }
+    case 'files.offload_status': {
+      if (!args.id) return { jobs: backend.jobs.map((j) => ({ ...j })) };
+      const j = () => backend.jobs.find((x) => x.id === args.id);
+      if (!j()) throw new FakeError('not_found', 'no such offload');
+      while (args.after && j().rev <= args.after) await new Promise((r) => { backend.news = r; });
+      return { ...j() };
+    }
+    case 'files.offload_cancel': backend.change(args.id, { state: 'cancelled' }); return { cancelled: 1 };
+    case 'files.keep': check(args.path); return { path: args.path, keep: args.keep };
     case 'files.trash_restore': return { restored: [] };
     case 'files.shared': return { with_me: [], by_me: backend.shared };
     case 'files.received': return { received: [] };

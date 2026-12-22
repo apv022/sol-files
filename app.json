@@ -6,7 +6,7 @@
   "exec": "builtin:files",
   "ui": "/",
   "icon": "icon.svg",
-  "scopes": ["feeds", "blobs", "people", "actions", "inbox", "offload"],
+  "scopes": ["feeds", "blobs", "people", "actions", "inbox"],
   "runs_on": ["any"],
   "folders": [{"path": "*", "mode": "write"}],
   "actions": [

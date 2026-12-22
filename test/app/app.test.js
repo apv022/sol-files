@@ -483,16 +483,89 @@ test('Download new files on open preserves copies and skips remote thumbnails', 
   assert.ok(!backend.calls.some(c => c.action === 'files.keep'));
 });
 
-test('removing local copies names the folder and can be cancelled', async () => {
+test('Offload picks a device, shows its progress and what stayed', async () => {
   await reset('#/Docs');
+  backend.files.set('Docs/song.mp3', { type: 'file', size: 100, local: true });
+  backend.files.set('Docs/<i>x.mp3', { type: 'file', size: 100, local: true });
+  backend.devices = [
+    { id: 'd1', name: 'old box', ok: false, online: true, reason: 'old_version', message: 'update Sol on the device' },
+    { id: 'd2', name: 'desk <b>', ok: true, online: true, free: 5e9 },
+    { id: 'd3', name: 'server', anchor: true, ok: true, online: true, free: 9e11 },
+    { id: 'd4', name: 'laptop', ok: false, reason: 'offline', message: 'the device is not connected' },
+  ];
+  dispatchEvent(new HashChangeEvent('hashchange'));
+  await settle();
   document.querySelector('[data-bar="more"]').click();
-  menuItem('Remove local copies…').click();
+  assert.ok(!menuLabels().includes('Remove local copies…'), 'no way to free copies without a check');
+  menuItem('Offload to a device…').click();
   await settle();
-  const cancel = document.querySelector('sol-dialog [data-no]');
-  assert.ok(cancel && cancel.closest('sol-dialog').textContent.includes('Docs'));
-  cancel.click();
+  const dlg = document.querySelector('sol-dialog dialog');
+  assert.ok(/confirmed/.test(dlg.textContent) && /Nothing is deleted/.test(dlg.textContent));
+  assert.ok(!dlg.querySelector('b, i'), 'names are escaped');
+  const radio = (id) => dlg.querySelector(`input[value="${id}"]`);
+  assert.ok(radio('d3').checked, 'the anchor is chosen first');
+  assert.ok(radio('d1').disabled && !radio('d4').disabled, 'one that refuses cannot be chosen, one that is away can');
+  assert.ok(/Update Sol on the device/.test(dlg.textContent) && /Not connected/.test(dlg.textContent));
+  dlg.querySelector('#offload-new').click();
+  dlg.querySelector('[data-go]').click();
   await settle();
-  assert.ok(!backend.calls.some(c => c.action === 'files.keep'));
+  assert.deepEqual(backend.calls.filter((c) => c.action === 'files.offload').map((c) => c.args), [{ paths: ['Docs'], device: 'd3' }]);
+  assert.deepEqual(backend.calls.filter((c) => c.action === 'files.ondemand').map((c) => c.args.path), ['Docs']);
+  assert.ok(!document.querySelector('sol-dialog dialog[open]'));
+  const card = () => $main.querySelector('.card.job');
+  assert.ok(/Offloading 2 files to server/.test(card().textContent), card()?.textContent);
+  backend.change(backend.jobs[0].id, { done: 1, done_bytes: 100, items: [{ path: 'Docs/song.mp3', size: 100, have: 50, state: 'checking' }] });
+  await settle();
+  assert.ok(/1 of 2 done, checking the copy/.test(card().textContent), card().textContent);
+  assert.ok(Math.abs(card().querySelector('progress').value - 0.875) < 0.01, 'progress ' + card().querySelector('progress').value);
+  backend.change(backend.jobs[0].id, { state: 'paused', message: 'server is not connected; this goes on when it is' });
+  await settle();
+  assert.ok(/Server is not connected/.test(card().textContent), card().textContent);
+  backend.change(backend.jobs[0].id, { state: 'done', kept: 1, items: [{ path: 'Docs/<i>x.mp3', state: 'kept', reason: 'changed', message: 'it changed after this was asked for' }] });
+  await settle();
+  assert.ok(/1 file stayed on this device/.test(card().textContent) && /it changed after/.test(card().textContent) && !card().querySelector('i'), card().textContent);
+  card().querySelector('[data-act="jobClose"]').click();
+  await settle();
+  assert.ok(!card(), 'closed');
+  assert.ok(!backend.calls.some((c) => c.action === 'files.keep' || c.action === 'files.delete'));
+});
+
+test('an offloaded file says where it is, and comes back; a job can be stopped', async () => {
+  await reset('#/Docs');
+  backend.files.set('Docs/there.mp3', { type: 'file', local: false, held_by_name: 'server' });
+  backend.files.set('Docs/here.mp3', { type: 'file', local: true });
+  dispatchEvent(new HashChangeEvent('hashchange'));
+  await settle();
+  assert.equal(row('Docs/there.mp3').querySelector('.cloud').getAttribute('aria-label'), 'On server');
+  rightClick(row('Docs/here.mp3'));
+  await wait(40);
+  assert.ok(menuLabels().includes('Offload to a device…') && !menuLabels().includes('Keep on this device'), menuLabels().join('|'));
+  key(document.activeElement || document.body, 'Escape');
+  await wait(40);
+  rightClick(row('Docs/there.mp3'));
+  await wait(40);
+  assert.ok(!menuLabels().includes('Offload to a device…'), menuLabels().join('|'));
+  menuItem('Keep on this device').click();
+  await settle();
+  assert.deepEqual(backend.calls.filter((c) => c.action === 'files.bring_back').map((c) => c.args.paths), [['Docs/there.mp3']]);
+  const card = () => $main.querySelector('.card.job');
+  assert.ok(/Downloading 2 files/.test(card().textContent), card().textContent);
+  card().querySelector('[data-act="jobStop"]').click();
+  await settle();
+  assert.deepEqual(backend.calls.filter((c) => c.action === 'files.offload_cancel').map((c) => c.args.id), [backend.jobs[0].id]);
+  assert.ok(!card(), 'a stopped job leaves');
+});
+
+test('with no other device Offload says so', async () => {
+  await reset('#/');
+  rightClick(row('a.txt'));
+  await wait(40);
+  menuItem('Offload to a device…').click();
+  await settle();
+  const dlg = document.querySelector('sol-dialog dialog');
+  assert.ok(/No other device/.test(dlg.textContent) && !dlg.querySelector('[data-go]'));
+  dlg.querySelector('[data-no]').click();
+  await settle();
 });
 
 test('online-only share can retry after chooser dismissal and ignores old progress during vetting', async () => {

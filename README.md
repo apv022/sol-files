@@ -36,6 +36,12 @@ reset when you stop it (`-keep` keeps the temp folders).
   matches ignoring case (`Documents`) is reused, otherwise the lowercase name is offered as new.
   Nothing is renamed and no case-only twin is created.
 
+## Offloading
+
+`sol do files.offload --args '{"paths":["Music"],"device":"server","wait":true}'` frees this device's
+copies once the other device has read its own back and confirmed them; `files.bring_back` undoes
+it. Spec: design/apps/FILES.md "Offload". The code and its rules are in `offload.go`.
+
 ## Tests
 
 ```sh

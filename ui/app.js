@@ -7,6 +7,7 @@ import { toast, showMenu, contextMenu } from '/kit/kit.js';
 import { openViewer, openViewerNow, viewKind, fmtSize } from './viewer.js';
 import { sendable, sendWhat, statusLabel, orderPeople, personLabel, pendingIn, recentOut, suggestedFolders } from './send.js';
 import { trashWhere, trashWhat, trashWho, goneIn, trashSummary, expiryDelay, hasVersions, versionWho } from './trash.js';
+import { offloadable, bringable, deviceNote, choosable, firstDevice, active, progress, jobTitle, jobNote, leftAlone, jobsToShow } from './offload.js';
 import { bindSelection, menuTargets, settle, focusRow } from './select.js';
 
 const $main = document.getElementById('main');
@@ -32,6 +33,8 @@ const state = {
   ready: false, // the folder's listing has arrived (or came from the local cache)
   selecting: false, // explicit select mode, like iOS "Select"
   sends: { received: [], sent: [] }, // files people sent me, files I sent (the Shared view)
+  jobs: [], // files.offload_status: offloads and downloads of this device
+  dismissed: new Set(), // finished jobs whose list of files left alone was closed
   trash: readTrash(), // files.trash_list, kept locally so Trash paints at once
 };
 const phoneQ = matchMedia('(max-width: 760px)');
@@ -181,7 +184,7 @@ function crumbs(path) {
 }
 
 function badges(e) {
-  return html`${e.conflict ? html`<span class="badge warn">${e.copy ? 'Conflict copy' : 'Conflict'}</span>` : ''}${e.shared ? html`<span class="badge sun">Shared</span>` : ''}${e.read_only && !e.virtual ? html`<span class="badge">Read only</span>` : ''}${e.type === 'file' && !e.local ? html`<sol-icon class="cloud" name="globe" title="Online only: fetched when opened" aria-label="Online only"></sol-icon>` : ''}`;
+  return html`${e.conflict ? html`<span class="badge warn">${e.copy ? 'Conflict copy' : 'Conflict'}</span>` : ''}${e.shared ? html`<span class="badge sun">Shared</span>` : ''}${e.read_only && !e.virtual ? html`<span class="badge">Read only</span>` : ''}${e.type === 'file' && !e.local ? html`<sol-icon class="cloud" name="${e.held_by_name ? 'storage' : 'globe'}" title="${e.held_by_name ? 'On ' + e.held_by_name + ': fetched when opened' : 'Online only: fetched when opened'}" aria-label="${e.held_by_name ? 'On ' + e.held_by_name : 'Online only'}"></sol-icon>` : ''}`;
 }
 
 const sizeCell = (e) => (e.type === 'dir' ? (e.items != null ? plural(e.items, 'item') : '') : fmtSize(e.size));
@@ -225,6 +228,8 @@ function entryActions(es) {
     one && hasVersions(one) && { act: 'versions', icon: 'clock', label: 'Versions' },
     one && one.type === 'dir' && w && !one.path.startsWith('Shared/') && { act: 'share', icon: 'share', label: 'Share folder (stays in sync)…' },
     sendable(es) && { act: 'send', icon: 'send', label: 'Send a copy…' },
+    offloadable(es) && { act: 'offload', icon: 'storage', label: 'Offload to a device…' },
+    bringable(es) && { act: 'bringback', icon: 'arrow-down', label: 'Keep on this device' },
     w && { act: 'move', icon: 'folder', label: 'Move' },
     !es.some((e) => e.virtual) && { act: 'copy', icon: 'copy', label: 'Copy' },
     w && { act: 'delete', icon: 'trash', label: 'Delete', danger: true },
@@ -290,7 +295,8 @@ const barMenus = {
       mine && { separator: true },
       mine && here.kept && !['Shared', 'Notes', '.sol'].includes(state.route.path.split('/')[0]) &&
         { label: 'Download new files on open', icon: 'globe', onSelect: () => actions.onDemand(here.path) },
-      mine && { label: here.kept ? 'Remove local copies…' : 'Keep on this device', icon: here.kept ? 'globe' : 'download', onSelect: () => actions.keep(here.path, !here.kept) },
+      mine && offloadable([here]) && { label: 'Offload to a device…', icon: 'storage', onSelect: () => offloadSheet([here]) },
+      mine && bringable([here]) && { label: 'Keep on this device', icon: 'arrow-down', onSelect: () => actions.keep(here.path, true) },
       mine && !here.read_only && !state.route.path.startsWith('Shared/') && { label: 'Share folder (stays in sync)…', icon: 'share', onSelect: () => shareSheet(state.route.path) },
     ].filter(Boolean), { anchor: el, placement: 'bottom-end' });
   },
@@ -299,7 +305,7 @@ const barMenus = {
 function folderNote() {
   const h = state.here;
   if (!h || !state.route.path || isVirtual(state.route.path)) return '';
-  return html`<p class="folder-note">${h.kept ? 'Kept on this device' : 'New files download when opened'}${h.shared ? ' · Shared' : ''}${h.read_only ? ' · Read only' : ''}</p>`;
+  return html`<p class="folder-note">${h.offloaded ? plural(h.offloaded, 'file') + ' offloaded' + (h.kept ? '' : ' · New files download when opened') : h.kept ? 'Kept on this device' : 'New files download when opened'}${h.shared ? ' · Shared' : ''}${h.read_only ? ' · Read only' : ''}</p>`;
 }
 
 function dirView() {
@@ -315,12 +321,26 @@ function dirView() {
     <div class="head"><h1 class="large-title">${title}</h1></div>
     ${phoneQ.matches && !state.selecting ? html`<div class="searchrow">${searchBox()}${phonePill()}</div>` : ''}
     ${folderNote()}
+    ${jobCards()}
     ${r.path === 'Shared' && !state.selecting ? sendsView() : ''}
     ${state.error ? html`<div class="card empty"><sol-icon name="alert"></sol-icon><h3>${state.error}</h3></div>` :
       state.view === 'list'
         ? html`<sol-list class="files" aria-label="Files">${rows}${none}</sol-list>`
         : html`<div class="grid" role="list">${rows}</div>${state.entries.length ? '' : none}`}
     ${selBar()}`;
+}
+
+/** Offloads and downloads under way, and what the last ones left where it was. */
+function jobCards() {
+  return html`${jobsToShow(state.jobs, state.dismissed).map((j) => {
+    const left = leftAlone(j);
+    return html`<div class="card job" data-job="${j.id}" data-state="${j.state}">
+      <div class="job-head"><sol-icon name="${j.kind === 'bring_back' ? 'arrow-down' : 'storage'}"></sol-icon>
+        <div class="grow"><div class="title wrap">${jobTitle(j)}</div><small>${jobNote(j, fmtSize)}</small></div>
+        ${active(j) ? html`<button type="button" data-act="jobStop" data-id="${j.id}">Stop</button>` : html`<button type="button" class="ghost icon-btn" data-act="jobClose" data-id="${j.id}" aria-label="Close"><sol-icon name="close"></sol-icon></button>`}</div>
+      ${active(j) ? html`<progress max="1" value="${progress(j)}" aria-label="Progress"></progress>` : ''}
+      ${left.length ? html`<ul class="job-left">${left.slice(0, 5).map((it) => html`<li>${it.path} <small>${it.message}</small></li>`)}${left.length > 5 ? html`<li><small>and ${left.length - 5} more</small></li>` : ''}</ul>` : ''}</div>`;
+  })}`;
 }
 
 /** Incoming sends waiting for an answer, and a short list of what I sent (top of Shared). */
@@ -578,6 +598,75 @@ async function sendSheet(es) {
   });
 }
 
+/** "Offload to a device…": pick one of my devices; it confirms its copies before anything goes. */
+async function offloadSheet(es) {
+  let devices;
+  try { ({ devices } = await call('files.offload_devices', {})); } catch (e) { return fail(e); }
+  const first = firstDevice(devices);
+  const folder = es.length === 1 && es[0].type === 'dir' && es[0].kept !== false ? es[0] : null;
+  const d = dialog('Offload ' + (es.length === 1 ? es[0].name : plural(es.length, 'item')), html`
+    <p class="muted">Frees space on this device. A file leaves only after the other device has read its own copy back and confirmed it. Nothing is deleted: your files stay in the list and open from there.</p>
+    ${devices.length === 0 ? html`<div class="empty"><sol-icon name="device"></sol-icon><h3>No other device</h3><p>Add your server or another computer in Sol first.</p></div>` : html`
+      <div class="people" role="radiogroup" aria-label="Offload to">${devices.map((x) => html`<label class="person peer ${choosable(x) ? '' : 'off'}"><sol-icon name="${x.anchor ? 'storage' : 'device'}"></sol-icon>
+        <div class="grow"><div class="title wrap">${x.name}${x.anchor ? html` <span class="badge">Anchor</span>` : ''}</div><small>${deviceNote(x, fmtSize)}</small></div>
+        <input type="radio" name="to" value="${x.id}" aria-label="${x.name}" ${raw(x.id === first ? 'checked' : '')} ${raw(choosable(x) ? '' : 'disabled')}></label>`)}</div>
+      ${folder ? html`<label class="check"><input type="checkbox" id="offload-new"> New files in this folder download only when opened</label>` : ''}`}
+    <div class="dlg-actions"><button type="button" data-no>Cancel</button>${devices.length ? html`<button class="primary" type="button" data-go ${raw(first ? '' : 'disabled')}>Offload</button>` : ''}</div>`);
+  const go = d.box.querySelector('[data-go]');
+  d.box.querySelector('[data-no]').addEventListener('click', d.close);
+  d.box.addEventListener('change', (ev) => { if (ev.target.name === 'to' && go) go.disabled = false; });
+  go?.addEventListener('click', async () => {
+    const id = d.box.querySelector('input[name=to]:checked')?.value;
+    if (!id) return;
+    go.disabled = true;
+    try {
+      if (d.box.querySelector('#offload-new')?.checked) await call('files.ondemand', { path: folder.path });
+      const j = await call('files.offload', { paths: es.map((e) => e.path), device: id });
+      d.close();
+      if (!j.files) toast('Nothing to offload: these files are not on this device');
+      gotJob(j);
+    } catch (e) { go.disabled = false; fail(e); }
+  });
+}
+
+/** Brings paths back as a job one can follow; folders among them also keep new files from now on. */
+async function keepHere(paths, folders) {
+  gotJob(await call('files.bring_back', { paths }));
+  for (const path of folders) await call('files.keep', { path, keep: true });
+}
+
+// Following jobs: files.offload_status answers when something changed, so nothing polls.
+const following = new Set();
+function gotJob(j) {
+  const at = state.jobs.findIndex((x) => x.id === j.id);
+  const was = at < 0 ? null : state.jobs[at];
+  if (was && was.rev > j.rev) return;
+  if (at < 0) state.jobs.unshift(j); else state.jobs[at] = j;
+  if (active(j)) { follow(j.id); draw(); return; }
+  if ((!was || active(was)) && j.files && j.state === 'done' && !leftAlone(j).length) toast(jobTitle(j));
+  soon();
+}
+async function follow(id) {
+  if (following.has(id)) return;
+  following.add(id);
+  for (let failed = 0; failed < 5;) {
+    const j = state.jobs.find((x) => x.id === id);
+    if (!j || !active(j)) break;
+    try {
+      gotJob(await call('files.offload_status', { id, after: j.rev }));
+      failed = 0;
+    } catch (e) {
+      if (e?.code === 'not_found') { state.jobs = state.jobs.filter((x) => x.id !== id); draw(); break; }
+      failed++;
+      await new Promise((r) => setTimeout(r, 2000 * failed));
+    }
+  }
+  following.delete(id);
+}
+async function loadJobs() {
+  try { for (const j of (await call('files.offload_status', {})).jobs.reverse()) if (active(j)) gotJob(j); } catch { /* an older Files */ }
+}
+
 /** A toast with an Undo button (the kit's toast takes text; the button is added here). */
 function undoToast(message, undo) {
   const t = toast(message, { ms: 6000 });
@@ -830,6 +919,11 @@ const ops = {
   versions([e]) { if (hasVersions(e)) versionsSheet(e); return undefined; },
   share([e]) { shareSheet(e.path); return undefined; },
   send(es) { if (sendable(es)) sendSheet(es); return undefined; },
+  offload(es) { if (offloadable(es)) offloadSheet(es); return undefined; },
+  async bringback(es) {
+    await keepHere(es.map((e) => e.path), es.filter((e) => e.type === 'dir' && e.kept === false).map((e) => e.path));
+    return new Set();
+  },
   async move(es) {
     const dest = await pickFolder({ title: 'Move ' + (es.length === 1 ? es[0].name : plural(es.length, 'item')), ok: 'Move here', start: state.route.kind === 'dir' ? state.route.path : '', exclude: es.filter((e) => e.type === 'dir').map((e) => e.path) });
     if (dest === null) return undefined;
@@ -934,14 +1028,19 @@ const actions = {
       toast('Existing copies stay here. New files download when opened.');
     });
   },
-  async keep(path, keep) {
-    if (!keep && !(await confirmBox({
-      title: 'Remove local copies?',
-      body: `Synced copies in “${path}” and its subfolders will be removed from this device. You may need a connected device to open them again.`,
-      ok: 'Remove copies', danger: true,
-    }))) return;
-    await run(() => call('files.keep', { path, keep }));
+  // Everything in the folder, now and later: the offloaded files as a job one can follow, then
+  // the folder's own setting.
+  async keep(path) {
+    await run(() => keepHere([path], state.here?.path === path && !state.here.kept ? [path] : []));
   },
+  async jobStop(p, el) {
+    el.disabled = true;
+    await run(async () => {
+      await call('files.offload_cancel', { id: el.dataset.id });
+      gotJob(await call('files.offload_status', { id: el.dataset.id }));
+    });
+  },
+  jobClose(p, el) { state.dismissed.add(el.dataset.id); draw(); },
   async resolve(p, el) { await run(async () => { await call('files.resolve', { path: p, keep: el.dataset.keep }); toast('Conflict settled'); }); },
   async syncnow(p, el) {
     el.disabled = true;
@@ -1063,4 +1162,5 @@ events({ people: true }, soon, () => { state.status = state.status && { ...state
 // Hold the page's load event for the first complete answer (capped), so the first paint is the
 // real list. A live event may start a newer load meanwhile; whichever finishes first counts.
 load();
+loadJobs();
 await Promise.race([firstPaint, new Promise((r) => setTimeout(r, 3000))]);
