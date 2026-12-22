@@ -65,6 +65,12 @@ func (a *App) registerActions(act *sol.Actions) {
 	h("files.shared", a.actShared)
 	h("files.keep", a.actKeep)
 	h("files.ondemand", a.actOnDemand)
+	h("files.offload_devices", a.actOffloadDevices)
+	h("files.offload", a.actOffload)
+	h("files.bring_back", a.actBringBack)
+	h("files.offload_status", a.actOffloadStatus)
+	h("files.offload_cancel", a.actOffloadCancel)
+	h("files.offload_check", a.actOffloadCheck)
 	h("files.conflicts", a.actConflicts)
 	h("files.resolve", a.actResolve)
 	h("files.send", a.actSend)
@@ -116,6 +122,11 @@ type fileInfo struct {
 	// Items is how many entries a folder holds (folders only), so a listing can say "3 items"
 	// without one more call per folder.
 	Items *int `json:"items,omitempty"`
+	// HeldBy and HeldByName name the device that keeps this file for this one, which offloaded
+	// it. For a folder, Offloaded counts such files in it.
+	HeldBy     string `json:"held_by,omitempty"`
+	HeldByName string `json:"held_by_name,omitempty"`
+	Offloaded  int    `json:"offloaded,omitempty"`
 }
 
 func (a *App) info(v *view, p string) (fileInfo, bool) {
@@ -130,8 +141,20 @@ func (a *App) info(v *view, p string) (fileInfo, bool) {
 		if e, ok := a.idx(p); ok && e.Blob == f.Blob {
 			fi.Local = true
 		}
+		a.mu.RLock()
+		if w, ok := a.away[p]; ok && w.Blob == f.Blob && !fi.Local {
+			fi.HeldBy, fi.HeldByName = w.Device, w.Name
+		}
+		a.mu.RUnlock()
 	} else if v.dirs[p] {
 		fi.Type = "dir"
+		a.mu.RLock()
+		for q := range a.away {
+			if under(q, p) && v.files[q] != nil {
+				fi.Offloaded++
+			}
+		}
+		a.mu.RUnlock()
 		n := len(v.kids[p])
 		fi.Items = &n
 		for _, sh := range a.sharesSnapshot() {
@@ -1026,6 +1049,7 @@ func (a *App) actKeep(ctx context.Context, c sol.Call) (any, error) {
 	a.mu.Unlock()
 	a.markDirty()
 	if in.Keep {
+		a.takeBackKept(ctx, p)
 		if err := a.reconcile(ctx); err != nil {
 			return nil, err
 		}

@@ -33,6 +33,7 @@ type persisted struct {
 	Noticed map[string]bool     `json:"noticed"`
 	Dirs    map[string]bool     `json:"dirs"`
 	Asked   map[string]string   `json:"asked,omitempty"`
+	Away    map[string]awayFile `json:"away,omitempty"`
 }
 
 func (a *App) statePath() string { return filepath.Join(a.data, "state.json") }
@@ -60,6 +61,9 @@ func (a *App) loadState() {
 	if p.Dirs != nil {
 		a.dirsMade = p.Dirs
 	}
+	if p.Away != nil {
+		a.away = p.Away
+	}
 	if p.Asked != nil {
 		a.sends.asked = p.Asked
 	}
@@ -79,7 +83,7 @@ func (a *App) saveState() {
 // persistLocked writes a candidate policy before reporting success. Hold
 // saveMu before mu so an older timer cannot overwrite the new preference.
 func (a *App) persistLocked(keep map[string]bool) error {
-	b, err := json.Marshal(persisted{Index: a.index, Keep: keep, Noticed: a.noticed, Dirs: a.dirsMade, Asked: a.sends.asked})
+	b, err := json.Marshal(persisted{Index: a.index, Keep: keep, Noticed: a.noticed, Dirs: a.dirsMade, Asked: a.sends.asked, Away: a.away})
 	if err != nil {
 		return err
 	}
@@ -111,11 +115,26 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Chmod(perm); err != nil && !errors.Is(err, os.ErrPermission) {
 		_ = err // chmod is not supported on every system; the directory is private anyway
 	}
+	// The index decides whether a missing file is a deletion to publish, so what it says must
+	// reach the disk before what it describes changes.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(name)
 		return err
 	}
-	return os.Rename(name, path)
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync() // best effort: not every system can sync a folder
+		d.Close()
+	}
+	return nil
 }
 
 func (a *App) disk(p string) string { return filepath.Join(a.root, filepath.FromSlash(p)) }
@@ -525,6 +544,7 @@ func (a *App) reconcile(ctx context.Context) error {
 
 func (a *App) reconcilePass(ctx context.Context) (bool, error) {
 	v := a.getView()
+	later := a.followMoves(v)
 	var first error
 	note := func(err error) {
 		if err != nil && first == nil {
@@ -542,7 +562,7 @@ func (a *App) reconcilePass(ctx context.Context) (bool, error) {
 			return did, ctx.Err()
 		}
 		f := v.files[p]
-		if !a.isKept(p) || ValidatePath(p, false) != nil || a.ign.ignored(p) {
+		if later[p] || !a.isKept(p) || ValidatePath(p, false) != nil || a.ign.ignored(p) {
 			continue
 		}
 		cur, had := a.idx(p)
@@ -751,20 +771,20 @@ func (a *App) evict(ctx context.Context, p string) error {
 	sort.Strings(ks)
 	v := a.getView()
 	var first error
+	var out []leaving
 	for _, k := range ks {
 		e, _ := a.idx(k)
+		st, serr := os.Lstat(a.disk(k))
 		h, err := sha256File(a.disk(k))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			a.dropIndex(k)
-		case err != nil:
+		case err != nil || serr != nil:
 			if first == nil {
-				first = err
+				first = errors.Join(err, serr)
 			}
 		case h == e.Blob:
-			a.dropIndex(k)
-			_ = os.Remove(a.disk(k))
-			a.removeEmptyParents(k, v)
+			out = append(out, leaving{path: k, blob: h, st: st})
 		default:
 			// Edited and not yet published: publish it, then leave it where it is.
 			if err := a.localChange(ctx, k); err != nil && first == nil {
@@ -772,5 +792,19 @@ func (a *App) evict(ctx context.Context, p string) error {
 			}
 		}
 	}
+	// The index forgets them on disk first: a crash between the two then leaves copies too
+	// many, not missing files that the next start would publish as deleted.
+	if err := a.changeState(func(s *stateChange) {
+		for _, l := range out {
+			delete(s.index, l.path)
+		}
+	}); err != nil {
+		return sol.Errorf("unavailable", "Could not save this folder setting. Check available space and retry.")
+	}
+	stage("marked")
+	for _, l := range out {
+		a.removeCopy(ctx, l, v)
+	}
+	stage("removed")
 	return first
 }

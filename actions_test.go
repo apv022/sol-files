@@ -256,7 +256,7 @@ func TestAgentDeleteNeedsApprovalThroughMemsol(t *testing.T) {
 		names = append(names, s.Name)
 	}
 	sort.Strings(names)
-	if len(names) != 31 {
+	if len(names) != 37 {
 		t.Fatalf("actions: %v", names)
 	}
 	for _, s := range specs {

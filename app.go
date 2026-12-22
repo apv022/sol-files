@@ -117,6 +117,9 @@ type App struct {
 	saveT      *time.Timer
 
 	sends *sendState
+	off   *offloader          // offload jobs (offload.go)
+	away  map[string]awayFile // files this device offloaded, by path (offload.go)
+	newAt map[string]int64    // when a possible new place of an offloaded file was first seen
 
 	ign ignorer
 
@@ -180,7 +183,7 @@ func New(api sol.API, cfg Config) *App {
 		own: newOwnTree(), shares: map[string]*shareRec{}, myShareID: map[string]bool{}, recv: map[string]*recvShare{}, sharedBack: map[string]bool{},
 		cursors: map[string]uint64{}, dirty: map[string]bool{}, petnames: map[string]string{}, names: map[string]string{},
 		devStats: map[string]*devStat{}, index: map[string]idxEntry{}, keep: map[string]bool{}, dirsMade: map[string]bool{},
-		sends: newSendState(), noticed: map[string]bool{}, mergeTried: map[string]bool{}, skipped: map[string]string{}, pending: map[string]bool{},
+		sends: newSendState(), off: newOffloader(), away: map[string]awayFile{}, newAt: map[string]int64{}, noticed: map[string]bool{}, mergeTried: map[string]bool{}, skipped: map[string]string{}, pending: map[string]bool{},
 		wake: make(chan struct{}, 1), fsq: make(chan string, 256)}
 	a.handler = a.buildHandler()
 	return a
@@ -267,6 +270,7 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	a.wg.Add(1)
 	go a.loop(evs)
+	a.loadJobs()
 	return nil
 }
 

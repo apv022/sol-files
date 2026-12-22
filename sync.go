@@ -18,6 +18,11 @@ func (a *App) initialSync(ctx context.Context) error {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
 	_, err := a.pullAll(ctx)
+	if err != nil {
+		a.mu.Lock()
+		a.pullErr = true // the loop tries again
+		a.mu.Unlock()
+	}
 	a.ign.reload(a.root)
 	if serr := a.scan(ctx); serr != nil && err == nil {
 		err = serr
@@ -209,6 +214,7 @@ func (a *App) onEvent(ctx context.Context, ev sol.Event) {
 		}
 	case sol.EventPerson:
 		a.refreshPeople(ctx)
+		a.off.wakeJobs() // one of my devices may be back
 		a.syncFeed(ctx, "")
 	case sol.EventInbox:
 		if ev.Inbox != nil {
@@ -283,11 +289,15 @@ func (a *App) onRetry(ctx context.Context) {
 		a.noteErr(err)
 	}
 	a.mu.Lock()
+	recovered := a.pullErr && !failed
 	a.pullErr = failed
 	if !failed {
 		a.lastErr = ""
 	}
 	a.mu.Unlock()
+	if recovered {
+		a.off.wakeJobs()
+	}
 	a.afterPull(ctx)
 }
 
