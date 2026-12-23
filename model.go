@@ -211,6 +211,7 @@ func (a *App) pullOne(ctx context.Context, addr string) (bool, error) {
 		if err != nil {
 			if errors.Is(err, sol.ErrForbidden) || errors.Is(err, sol.ErrNotFound) {
 				a.markRevoked(addr)
+				a.readThrough(addr)
 				return true, nil
 			}
 			return changed, err
@@ -226,9 +227,32 @@ func (a *App) pullOne(ctx context.Context, addr string) (bool, error) {
 			changed = true
 		}
 		if len(es) < 500 {
+			a.readThrough(addr)
 			return changed, nil
 		}
 	}
+}
+
+func (a *App) readThrough(addr string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.readOnce[addr] = true
+	delete(a.unread, addr)
+}
+
+// errPartial means the tree does not hold every file yet: Sol is starting, stopping or away.
+var errPartial = sol.Errorf("unavailable", "Sol has not shown all of your files yet")
+
+// whole returns errPartial until each of my feeds was read once since the start. Before that a
+// file the tree lacks is not a deleted file, so nothing may be removed, published or released
+// on its account.
+func (a *App) whole() error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !a.listed || len(a.unread) > 0 {
+		return errPartial
+	}
+	return nil
 }
 
 func (a *App) markRevoked(addr string) {
@@ -251,6 +275,14 @@ func (a *App) pullAll(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	a.mu.Lock()
+	a.listed = true
+	for _, f := range fs {
+		if owner, _, _, err := sol.ParseAddress(f.Feed); err == nil && owner == a.me && !a.readOnce[f.Feed] {
+			a.unread[f.Feed] = true
+		}
+	}
+	a.mu.Unlock()
 	sort.Slice(fs, func(i, j int) bool {
 		ti, tj := strings.HasSuffix(fs[i].Feed, "/"+treeFeed), strings.HasSuffix(fs[j].Feed, "/"+treeFeed)
 		if ti != tj {

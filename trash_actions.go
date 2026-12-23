@@ -636,6 +636,9 @@ func (a *App) nextExpiry() int64 {
 // up (the others already hide them, by time). The loop calls it from a timer set to the next
 // expiry; nothing polls.
 func (a *App) expire(ctx context.Context) {
+	if a.whole() != nil {
+		return
+	}
 	a.mu.RLock()
 	ids, _ := a.own.hist.expired(a.nowMs())
 	a.mu.RUnlock()

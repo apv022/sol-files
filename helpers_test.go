@@ -25,6 +25,7 @@ type flaky struct {
 	sol.API
 	down atomic.Bool
 	hold atomic.Pointer[holdFetch]
+	from atomic.Uint64 // when set, reading a feed from here on fails
 }
 
 func (f *flaky) err() error {
@@ -42,6 +43,9 @@ func (f *flaky) Append(ctx context.Context, feed string, b any) (sol.Entry, erro
 func (f *flaky) Read(ctx context.Context, a string, from uint64, n int) ([]sol.Entry, error) {
 	if e := f.err(); e != nil {
 		return nil, e
+	}
+	if x := f.from.Load(); x > 0 && from >= x {
+		return nil, sol.Errorf("unavailable", "stopping")
 	}
 	return f.API.Read(ctx, a, from, n)
 }

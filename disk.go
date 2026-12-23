@@ -425,6 +425,9 @@ func (a *App) localGone(ctx context.Context, p string) error {
 // scan compares the whole folder with the index: new or changed files are published, files
 // that vanished are published as deleted. It hashes only files whose size or mtime changed.
 func (a *App) scan(ctx context.Context) error {
+	if err := a.whole(); err != nil {
+		return err
+	}
 	a.ign.reload(a.root)
 	seen := map[string]bool{}
 	var first error
@@ -523,6 +526,9 @@ func (a *App) goneRoot(p string) string {
 // files, removes deleted ones and never touches a file with an unpublished local edit.
 // a.syncMu held.
 func (a *App) reconcile(ctx context.Context) error {
+	if err := a.whole(); err != nil {
+		return err
+	}
 	var first error
 	for pass := 0; pass < 4; pass++ {
 		a.mu.RLock()

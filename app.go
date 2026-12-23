@@ -110,6 +110,10 @@ type App struct {
 	skipped    map[string]string
 	pending    map[string]bool
 	pullErr    bool
+	listed     bool            // the feeds were listed since the start
+	unread     map[string]bool // my own feeds not read to their end since the start
+	readOnce   map[string]bool // feeds that were
+	unscanned  bool            // the folder's first scan still has to happen
 	lastErr    string
 	busy       int
 	stats      Stats
@@ -181,6 +185,7 @@ func New(api sol.API, cfg Config) *App {
 	}
 	a := &App{api: api, cfg: cfg, manifest: m, root: filepath.Clean(cfg.Root), data: cfg.DataDir,
 		own: newOwnTree(), shares: map[string]*shareRec{}, myShareID: map[string]bool{}, recv: map[string]*recvShare{}, sharedBack: map[string]bool{},
+		unread: map[string]bool{}, readOnce: map[string]bool{},
 		cursors: map[string]uint64{}, dirty: map[string]bool{}, petnames: map[string]string{}, names: map[string]string{},
 		devStats: map[string]*devStat{}, index: map[string]idxEntry{}, keep: map[string]bool{}, dirsMade: map[string]bool{},
 		sends: newSendState(), off: newOffloader(), away: map[string]awayFile{}, newAt: map[string]int64{}, noticed: map[string]bool{}, mergeTried: map[string]bool{}, skipped: map[string]string{}, pending: map[string]bool{},

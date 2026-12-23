@@ -24,6 +24,12 @@ func (a *App) initialSync(ctx context.Context) error {
 		a.mu.Unlock()
 	}
 	a.ign.reload(a.root)
+	if a.whole() != nil {
+		a.mu.Lock()
+		a.unscanned = true // onRetry does all of it once the tree is there
+		a.mu.Unlock()
+		return err
+	}
 	if serr := a.scan(ctx); serr != nil && err == nil {
 		err = serr
 	}
@@ -84,7 +90,7 @@ func (a *App) loop(evs <-chan sol.Event) {
 		if need && retry == nil {
 			retry = after(a.cfg.RetryEvery)
 		}
-		if expStale || rev != expRev {
+		if a.whole() == nil && (expStale || rev != expRev) {
 			expRev, expStale = rev, false
 			if expiry != nil {
 				expiry.Stop()
@@ -174,7 +180,10 @@ func (a *App) onLocal(ctx context.Context, p string) {
 		a.busy--
 		a.mu.Unlock()
 	}()
-	err := a.localChange(ctx, p)
+	err := a.whole()
+	if err == nil {
+		err = a.localChange(ctx, p)
+	}
 	if err != nil {
 		if p != "" && (transient(err) || errors.Is(err, errUnstable)) {
 			a.mu.Lock()
@@ -274,6 +283,22 @@ func (a *App) onRetry(ctx context.Context) {
 		failed = true
 		a.noteErr(err)
 	}
+	if a.whole() != nil {
+		a.mu.Lock()
+		a.pullErr = true
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Lock()
+	first := a.unscanned
+	a.unscanned = false
+	a.mu.Unlock()
+	if first {
+		if err := a.scan(ctx); err != nil {
+			failed = true
+			a.noteErr(err)
+		}
+	}
 	for _, p := range ps {
 		if err := a.localChange(ctx, p); err != nil {
 			failed = true
@@ -304,6 +329,9 @@ func (a *App) onRetry(ctx context.Context) {
 // afterPull posts an Inbox notice for each newly seen conflict. Only my first device (by id)
 // posts, so one conflict makes one notice.
 func (a *App) afterPull(ctx context.Context) {
+	if a.whole() != nil {
+		return
+	}
 	if a.tryMerges(ctx) {
 		return // the merge's own pull runs afterPull again with the new state
 	}
