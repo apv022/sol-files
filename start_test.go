@@ -3,8 +3,11 @@ package files
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,4 +112,113 @@ type cancelAfterWho struct {
 func (c cancelAfterWho) Feeds(ctx context.Context, o string) ([]sol.FeedInfo, error) {
 	c.cancel()
 	return nil, context.Canceled
+}
+
+// stopAt ends a context at the n-th call to Sol, as when Sol is told to stop just then.
+type stopAt struct {
+	sol.API
+	left   atomic.Int64
+	cancel context.CancelFunc
+}
+
+func (s *stopAt) step(ctx context.Context) error {
+	if s.left.Add(-1) <= 0 {
+		s.cancel()
+	}
+	return ctx.Err()
+}
+
+func (s *stopAt) Feeds(ctx context.Context, o string) ([]sol.FeedInfo, error) {
+	if err := s.step(ctx); err != nil {
+		return nil, err
+	}
+	return s.API.Feeds(ctx, o)
+}
+
+func (s *stopAt) Read(ctx context.Context, a string, from uint64, n int) ([]sol.Entry, error) {
+	if err := s.step(ctx); err != nil {
+		return nil, err
+	}
+	return s.API.Read(ctx, a, from, n)
+}
+
+func (s *stopAt) People(ctx context.Context) ([]sol.Contact, error) {
+	if err := s.step(ctx); err != nil {
+		return nil, err
+	}
+	return s.API.People(ctx)
+}
+
+func (s *stopAt) Append(ctx context.Context, f string, b any) (sol.Entry, error) {
+	if err := s.step(ctx); err != nil {
+		return sol.Entry{}, err
+	}
+	return s.API.Append(ctx, f, b)
+}
+
+func (s *stopAt) PutBlob(ctx context.Context, r io.Reader, name string) (sol.BlobInfo, error) {
+	if err := s.step(ctx); err != nil {
+		return sol.BlobInfo{}, err
+	}
+	return s.API.PutBlob(ctx, r, name)
+}
+
+func (s *stopAt) GetBlob(ctx context.Context, h string, o sol.BlobOptions) (io.ReadCloser, error) {
+	if err := s.step(ctx); err != nil {
+		return nil, err
+	}
+	return s.API.GetBlob(ctx, h, o)
+}
+
+// Sol is stopped at each step of a start, politely or by a crash (which loses the state Files
+// had not written yet), with files in the folder. Nothing leaves this folder, the other
+// device's folder or the tree.
+func TestStopAtEveryStepOfAStart(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("crash=%v", crash), func(t *testing.T) {
+			w := newWorld()
+			a, b := startNode(t, w.a1, nil), startNode(t, w.a2, nil)
+			for i := range 520 { // so the tree takes more than one read
+				if _, err := w.a1.Client(appID).Append(context.Background(), treeFeed, body{Op: opMkdir, Path: fmt.Sprintf("d%d", i%3), Dev: "x", At: 1}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range 6 {
+				a.write(t, fmt.Sprintf("Music/%d.mp3", i), fmt.Sprint("song ", i))
+			}
+			waitFor(t, "b has everything", func() bool { return len(b.files()) == 6 })
+			want := b.files()
+			state := filepath.Join(b.data, "state.json")
+			for n := int64(1); n <= 12; n++ {
+				b.app.Stop()
+				before, err := os.ReadFile(state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				api := &stopAt{API: b.api, cancel: cancel}
+				api.left.Store(n)
+				b.app = New(api, Config{Root: b.root, DataDir: b.data, Logf: t.Logf, NoWatch: true})
+				_ = b.app.Start(ctx)
+				b.app.Stop()
+				cancel()
+				if crash {
+					if err := os.WriteFile(state, before, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := b.files(); !slices.Equal(got, want) {
+					t.Fatalf("stopped at step %d: the folder has %v", n, got)
+				}
+				b.restart(t, w.a2)
+				time.Sleep(60 * time.Millisecond)
+				if !slices.Equal(b.files(), want) || !slices.Equal(a.files(), want) {
+					t.Fatalf("after a stop at step %d: a %v b %v", n, a.files(), b.files())
+				}
+				if es, _ := a.must(t, "files.trash_list", map[string]any{})["items"].([]any); len(es) != 0 {
+					t.Fatalf("a stop at step %d deleted %d files", n, len(es))
+				}
+			}
+		})
+	}
 }
