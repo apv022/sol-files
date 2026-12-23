@@ -60,8 +60,9 @@ var stallRetry = time.Minute
 
 // moveMin and moveWait: see followMoves. Variables so tests can change them.
 var (
-	moveMin  int64 = 64 << 10
-	moveWait       = 10 * time.Second
+	moveMin     int64 = 64 << 10
+	moveWait          = 10 * time.Second
+	cancelGrace       = 300 * time.Millisecond
 )
 
 // awayFile is a file this device offloaded.
@@ -81,6 +82,55 @@ type job struct {
 	All     []sol.FileOffload `json:"all"`
 
 	cancel context.CancelFunc
+	// busy are the files whose copy is being removed or written right now. That step is not
+	// undone, so what is asked meanwhile waits for how it ends: stop has the files to leave
+	// alone if it does not go through, and ending says that the whole job was cancelled.
+	busy   map[string]bool
+	stop   map[string]string
+	ending bool
+}
+
+// begin makes a file one whose step can no longer be cancelled, and reports false when it is
+// finished already (it was cancelled meanwhile). item ends the step.
+func (a *App) begin(j *job, path string) bool {
+	a.off.mu.Lock()
+	defer a.off.mu.Unlock()
+	for _, it := range j.All {
+		if it.Path == path && !finalItem(it.State) {
+			if j.busy == nil {
+				j.busy = map[string]bool{}
+			}
+			j.busy[path] = true
+			return true
+		}
+	}
+	return false
+}
+
+// settled waits until no matching file of an offload is being freed, so that what the caller
+// says or does next is about the folder as it stays.
+func (a *App) settled(ctx context.Context, match func(j *job, path string) bool) error {
+	for {
+		a.off.mu.Lock()
+		busy := false
+		for _, j := range a.off.jobs {
+			for p := range j.busy {
+				busy = busy || j.Kind == sol.JobOffload && match(j, p)
+			}
+		}
+		changed := a.off.changed
+		a.off.mu.Unlock()
+		if !busy {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-a.ctx.Done():
+			return a.ctx.Err()
+		}
+	}
 }
 
 func finalItem(state string) bool {
@@ -236,10 +286,18 @@ func (a *App) addJob(j *job) (sol.OffloadJob, error) {
 	return r, nil
 }
 
-// drop marks unfinished files as left alone. The offloader's mu is held.
+// drop marks unfinished files as left alone, but for one whose copy is being removed or written
+// just now: it ends as what became of it. The offloader's mu is held.
 func (j *job) drop(match func(path string) bool, why string) (n int) {
 	for i := range j.All {
 		if it := &j.All[i]; !finalItem(it.State) && match(it.Path) {
+			if j.busy[it.Path] {
+				if j.stop == nil {
+					j.stop = map[string]string{}
+				}
+				j.stop[it.Path] = why
+				continue
+			}
 			it.State, it.Reason, it.Message, it.Have = sol.OffloadKept, sol.OffloadCancelled, why, 0
 			n++
 		}
@@ -281,6 +339,9 @@ func (a *App) work(ctx context.Context, j *job) {
 		if len(batch) == 0 {
 			if !j.Finished() {
 				j.State, j.Message = sol.JobDone, ""
+				if j.ending {
+					j.State = sol.JobCancelled
+				}
 				a.off.touch(j)
 			}
 			a.off.mu.Unlock()
@@ -355,6 +416,12 @@ func (a *App) item(j *job, path string, fn func(it *sol.FileOffload)) bool {
 				return false
 			}
 			fn(it)
+			if j.busy[path] && (finalItem(it.State) || it.State == sol.OffloadWaiting) {
+				delete(j.busy, path)
+				if why, ok := j.stop[path]; ok && !finalItem(it.State) {
+					it.State, it.Reason, it.Message, it.Have = sol.OffloadKept, sol.OffloadCancelled, why, 0
+				}
+			}
 			a.off.touch(j)
 			return true
 		}
@@ -413,13 +480,12 @@ func (a *App) offloadBatch(ctx context.Context, j *job, paths []string) (wait *s
 	}
 
 	var ok []string
+	freed := map[string]int64{} // by content
 	for h, ps := range byBlob {
 		u, answered := results[h]
 		switch {
 		case answered && u.State == sol.OffloadDone:
-			a.off.mu.Lock()
-			j.Freed += u.Freed
-			a.off.mu.Unlock()
+			freed[h] = u.Freed
 			ok = append(ok, ps...)
 		case ctx.Err() != nil:
 			// Cancelled (what is left was marked so) or stopping (the next start asks again).
@@ -444,8 +510,55 @@ func (a *App) offloadBatch(ctx context.Context, j *job, paths []string) (wait *s
 	// Even when the job was cancelled meanwhile: settle decides per file what that means for a
 	// content that was confirmed.
 	sort.Strings(ok)
-	a.settle(context.WithoutCancel(ctx), j, ok)
+	a.settle(context.WithoutCancel(ctx), j, ok, freed)
+	if ctx.Err() != nil {
+		var open []string
+		for h, ps := range byBlob {
+			if _, answered := results[h]; !answered || results[h].State != sol.OffloadDone {
+				open = append(open, ps...)
+			}
+		}
+		a.takeBackCancelled(open)
+	}
 	return wait
+}
+
+// takeBackCancelled is for contents that Sol was asked about when the job was cancelled, and did
+// not answer for any more: one it had just handed over is stored here again, and the other device
+// is told that it need not keep it. The files themselves never left the folder.
+func (a *App) takeBackCancelled(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	select { // Sol may be in the middle of the last one
+	case <-time.After(cancelGrace):
+	case <-a.ctx.Done():
+		return
+	}
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	for _, p := range paths {
+		if a.ctx.Err() != nil {
+			return
+		}
+		e, ok := a.idx(p)
+		if !ok || a.wantedAway(p) {
+			continue
+		}
+		if st, err := a.api.StatBlob(a.ctx, e.Blob, sol.BlobOptions{}); err == nil && !st.Local {
+			a.reclaim(a.ctx, p)
+		}
+	}
+}
+
+// wantedAway reports whether an unfinished offload has the file.
+func (a *App) wantedAway(p string) bool {
+	a.off.mu.Lock()
+	defer a.off.mu.Unlock()
+	return slices.ContainsFunc(a.off.jobs, func(j *job) bool {
+		return j.Kind == sol.JobOffload && !j.Finished() &&
+			slices.ContainsFunc(j.All, func(it sol.FileOffload) bool { return it.Path == p && !finalItem(it.State) })
+	})
 }
 
 func (a *App) pausedMessage(j *job, reason string) string {
@@ -508,8 +621,9 @@ type leaving struct {
 }
 
 // settle frees the folder's copies of confirmed files. For every file it looks again at what
-// is there now; see the package rules at the top of this file.
-func (a *App) settle(ctx context.Context, j *job, paths []string) {
+// is there now; see the package rules at the top of this file. freed is what Sol's own copies
+// took, by content.
+func (a *App) settle(ctx context.Context, j *job, paths []string, freed map[string]int64) {
 	if len(paths) == 0 {
 		return
 	}
@@ -517,10 +631,22 @@ func (a *App) settle(ctx context.Context, j *job, paths []string) {
 	defer a.syncMu.Unlock()
 	v := a.getView()
 	var out []leaving
+	defer func() {
+		a.off.mu.Lock()
+		for _, n := range freed {
+			j.Freed += n
+		}
+		a.off.mu.Unlock()
+	}()
+	reclaim := func(p string) {
+		if blob := a.reclaim(ctx, p); blob != "" {
+			delete(freed, blob)
+		}
+	}
 	for _, p := range paths {
 		var blob string
 		if !a.item(j, p, func(it *sol.FileOffload) { blob = it.Blob }) {
-			a.reclaim(ctx, p)
+			reclaim(p)
 			continue
 		}
 		f := v.files[p]
@@ -555,6 +681,17 @@ func (a *App) settle(ctx context.Context, j *job, paths []string) {
 			}
 		}
 	}
+	stage("checked")
+	// Reading the files took a while. From here on nothing is cancelled any more: a file is
+	// either left alone now, or freed and reported so.
+	out = slices.DeleteFunc(out, func(l leaving) bool {
+		if a.begin(j, l.path) {
+			return false
+		}
+		reclaim(l.path)
+		return true
+	})
+	stage("begun")
 	if err := a.markAway(j, out); err != nil {
 		a.logf("files: offload: saving state: %v", err)
 		for _, l := range out {
@@ -564,13 +701,14 @@ func (a *App) settle(ctx context.Context, j *job, paths []string) {
 	}
 	stage("marked")
 	for _, l := range out {
-		freed, gone := a.removeCopy(ctx, l, v)
+		stage("removing")
+		n, gone := a.removeCopy(ctx, l, v)
 		if !gone {
 			a.keepItem(j, l.path, sol.OffloadChanged, changedMessage)
 			continue
 		}
 		a.off.mu.Lock()
-		j.Freed += freed
+		j.Freed += n
 		a.off.mu.Unlock()
 		a.item(j, l.path, func(it *sol.FileOffload) { it.State, it.Have = sol.OffloadDone, 0 })
 	}
@@ -587,7 +725,8 @@ func stage(name string) {
 }
 
 // SetTestStage installs a hook that runs in the middle of an offload: "marked" (the change is on
-// disk, the files are not gone yet) and "removed". Tests only.
+// disk, the files are not gone yet) and "removed"; "checked" and "begun" are just before and
+// after the last moment to cancel, "removing" is before each file. Tests only.
 func SetTestStage(fn func(string)) {
 	if fn == nil {
 		testStage.Store(nil)
@@ -677,15 +816,17 @@ func (a *App) removeCopy(ctx context.Context, l leaving, v *view) (freed int64, 
 }
 
 // reclaim undoes a confirmation nobody wants any more: the file stays here, so the daemon gets
-// its content back from disk and the other device is told that it need not keep it.
-func (a *App) reclaim(ctx context.Context, p string) {
+// its content back from disk and the other device is told that it need not keep it. It returns
+// the content that Sol has again.
+func (a *App) reclaim(ctx context.Context, p string) (blob string) {
 	e, ok := a.idx(p)
 	if !ok || !a.storeFromDisk(ctx, []string{p}, e.Blob) {
-		return
+		return ""
 	}
 	if _, err := a.api.RestoreBlobs(ctx, []string{e.Blob}, nil); err != nil {
 		a.logf("files: offload: taking %s back: %v", p, err)
 	}
+	return e.Blob
 }
 
 // bringBatch brings some files back.
@@ -762,7 +903,7 @@ func (a *App) holderMessage(p string) string {
 func (a *App) putBack(ctx context.Context, j *job, p string) bool {
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
-	if !a.item(j, p, func(*sol.FileOffload) {}) {
+	if !a.begin(j, p) {
 		return true // cancelled: it stays online only, with a cached copy
 	}
 	a.mu.Lock()
@@ -1090,6 +1231,9 @@ func (a *App) actBringBack(ctx context.Context, c sol.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !c.DryRun { // first, so a file that was being freed is one to bring back
+		a.dropOffloads(in.Paths)
+	}
 	j := &job{By: c.Caller.App, All: []sol.FileOffload{}}
 	j.Kind = sol.JobBringBack
 	var bytes int64
@@ -1104,9 +1248,6 @@ func (a *App) actBringBack(ctx context.Context, c sol.Call) (any, error) {
 		}
 		bytes += f.Size
 		j.All = append(j.All, sol.FileOffload{Path: f.Path, Blob: f.Blob, Size: f.Size, State: sol.OffloadWaiting})
-	}
-	if !c.DryRun {
-		a.dropOffloads(in.Paths)
 	}
 	if c.DryRun {
 		return plan(planItem{Op: "bring-back", Path: strings.Join(in.Paths, ", "),
@@ -1136,6 +1277,9 @@ func (a *App) dropOffloads(paths []string) {
 		_ = a.saveJobs()
 		a.off.wakeJobs() // a paused job may have nothing left to wait for
 	}
+	_ = a.settled(a.ctx, func(_ *job, p string) bool {
+		return slices.ContainsFunc(paths, func(q string) bool { return under(p, q) })
+	})
 }
 
 // jobNews returns a job once it changed after rev, or after statusWait.
@@ -1217,15 +1361,24 @@ func (a *App) actOffloadCancel(ctx context.Context, c sol.Call) (any, error) {
 		if n += k; k == 0 {
 			continue
 		}
-		if !slices.ContainsFunc(j.All, func(it sol.FileOffload) bool { return !finalItem(it.State) }) {
-			j.State, j.Message = sol.JobCancelled, ""
-			if j.cancel != nil {
-				j.cancel()
-			}
+		if !slices.ContainsFunc(j.All, func(it sol.FileOffload) bool { return !finalItem(it.State) && !j.busy[it.Path] }) {
+			j.ending = true
+			if len(j.busy) == 0 {
+				j.State, j.Message = sol.JobCancelled, ""
+				if j.cancel != nil {
+					j.cancel()
+				}
+			} // else the job ends once those files are done
 		}
 		a.off.touch(j)
 	}
 	a.off.mu.Unlock()
+	if !c.DryRun {
+		// A cancel that was answered frees nothing more.
+		if err := a.settled(ctx, func(j *job, p string) bool { return (in.ID == "" || j.ID == in.ID) && match(p) }); err != nil {
+			return nil, sol.Errorf("unavailable", "cancelled, but some files were still being freed: look at the offload's status")
+		}
+	}
 	if c.DryRun {
 		return plan(planItem{Op: "cancel", Note: fmt.Sprintf("%d files that are not finished", n)}), nil
 	}
