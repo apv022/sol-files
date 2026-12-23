@@ -44,8 +44,12 @@ func TestStartWithoutTheTreeKeepsTheFolder(t *testing.T) {
 				}
 				return out
 			}
-			waitFor(t, "b has everything", func() bool { return len(b.files()) == 6 })
-			want := music(b)
+			// The exact names: a file still being written has a temporary one, which counts too.
+			want := music(a)
+			waitFor(t, "b has everything", func() bool { return slices.Equal(b.files(), a.files()) })
+			if len(want) != 5 {
+				t.Fatalf("a has %v", want)
+			}
 
 			broken(b)
 			b.restart(t, w.a2)
@@ -186,8 +190,8 @@ func TestStopAtEveryStepOfAStart(t *testing.T) {
 			for i := range 6 {
 				a.write(t, fmt.Sprintf("Music/%d.mp3", i), fmt.Sprint("song ", i))
 			}
-			waitFor(t, "b has everything", func() bool { return len(b.files()) == 6 })
-			want := b.files()
+			want := a.files()
+			waitFor(t, "b has everything", func() bool { return slices.Equal(b.files(), want) })
 			state := filepath.Join(b.data, "state.json")
 			for n := int64(1); n <= 12; n++ {
 				b.app.Stop()
