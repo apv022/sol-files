@@ -3,7 +3,6 @@ package files
 import (
 	"fmt"
 	"math/rand/v2"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -43,8 +42,8 @@ func (n *node) crashCopy(t *testing.T) (data, root string) {
 	t.Helper()
 	data, root = t.TempDir(), t.TempDir()
 	for from, to := range map[string]string{n.data: data, n.root: root} {
-		if out, err := exec.Command("cp", "-a", from+"/.", to).CombinedOutput(); err != nil {
-			t.Fatalf("cp: %v %s", err, out)
+		if err := liveCopy(from, to); err != nil {
+			t.Fatal("copy:", err)
 		}
 	}
 	return data, root

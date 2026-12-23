@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -342,8 +341,8 @@ func TestOffloadCrashes(t *testing.T) {
 					if s == at {
 						once.Do(func() {
 							data = t.TempDir()
-							if out, err := exec.Command("cp", "-a", a.data+"/.", data).CombinedOutput(); err != nil {
-								t.Errorf("cp: %v %s", err, out)
+							if err := liveCopy(a.data, data); err != nil {
+								t.Error("copy:", err)
 							}
 							if at == "marked" && !a.has("Music/one.mp3", "first song") {
 								t.Error("gone before it was recorded")
@@ -351,8 +350,8 @@ func TestOffloadCrashes(t *testing.T) {
 							// Everything after this moment did not happen.
 							a.api.down.Store(true)
 							root := t.TempDir()
-							if out, err := exec.Command("cp", "-a", a.root+"/.", root).CombinedOutput(); err != nil {
-								t.Errorf("cp: %v %s", err, out)
+							if err := liveCopy(a.root, root); err != nil {
+								t.Error("copy:", err)
 							}
 							a.root = root
 						})

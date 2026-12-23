@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -302,3 +303,39 @@ func newWorld() *world {
 func osStat(p string) (os.FileInfo, error) { return os.Stat(p) }
 func osRename(a, b string) error           { return os.Rename(a, b) }
 func osRemove(p string) error              { return os.Remove(p) }
+
+// liveCopy copies a folder that is in use to an existing one, as a power cut would leave it:
+// modes and times too, without the temporary files that go away meanwhile.
+func liveCopy(from, to string) error {
+	return filepath.WalkDir(from, func(p string, d os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o700)
+		}
+		b, err := os.ReadFile(p)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		st, serr := os.Stat(p)
+		if errors.Is(serr, os.ErrNotExist) {
+			return nil
+		}
+		if err := errors.Join(err, serr); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, st.Mode().Perm()); err != nil {
+			return err
+		}
+		return os.Chtimes(dst, st.ModTime(), st.ModTime())
+	})
+}
