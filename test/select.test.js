@@ -67,3 +67,18 @@ test('settle: failures stay selected with a count', () => {
   s = settle([{ path: 'a', error: null }], 'Copied');
   assert.equal(s.sel.size, 0); assert.equal(s.message, '');
 });
+
+import { ordered } from '../ui/sort.js';
+
+test('sort keeps folders first and unknown dates last without changing the source', () => {
+  const file = (name, mtime, size) => ({ name, path: name, type: 'file', mtime, size });
+  const entries = [file('Z', 20, 0), file('B', 10, 5), file('A', 10, 3), file('X', 0, 1), { type: 'dir', name: 'D', path: 'D' }];
+  const order = mode => ordered(entries, mode).map(e => e.name).join('');
+  assert.equal(order('az'), 'DABXZ');
+  assert.equal(order('za'), 'DZXBA');
+  assert.equal(order('new'), 'DZABX');
+  assert.equal(order('old'), 'DABZX');
+  assert.equal(order('small'), 'DZXAB');
+  assert.equal(order('large'), 'DBAXZ');
+  assert.equal(entries[0].name, 'Z');
+});

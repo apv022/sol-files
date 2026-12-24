@@ -659,3 +659,25 @@ test('Web Share never hands an error body to another app', async () => {
     key(document.body,'Escape');
   }
 });
+
+test('sorting is local, retains selection and uses display order for ranges', async () => {
+  await reset();
+  const sort = value => {
+    const control = $main.querySelector('#files-sort');
+    control.value = value;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  click(row('a.txt'), { ctrlKey: true });
+  const before = backend.calls.length;
+  try {
+    sort('za');
+    assert.equal(backend.calls.length, before);
+    assert.equal(localStorage.getItem('files-sort'), 'za');
+    assert.deepEqual(rows().map(r => r.dataset.path), ['Photos', 'Many', 'Docs', 'd.txt', 'c.txt', 'b.txt', 'a.txt']);
+    assert.deepEqual(sel(), ['a.txt']);
+    click(row('c.txt'), { shiftKey: true });
+    assert.deepEqual(sel(), ['c.txt', 'b.txt', 'a.txt']);
+  } finally {
+    sort('az');
+  }
+});

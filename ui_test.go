@@ -19,7 +19,7 @@ func TestUIAndAssetsAreServed(t *testing.T) {
 		a.app.Handler().ServeHTTP(rec, r)
 		return rec
 	}
-	for p, ct := range map[string]string{"/": "text/html", "/app.js": "javascript", "/app.css": "text/css", "/kit/kit.css": "text/css",
+	for p, ct := range map[string]string{"/": "text/html", "/app.js": "javascript", "/sort.js": "javascript", "/app.css": "text/css", "/kit/kit.css": "text/css",
 		"/kit/tokens.css": "text/css", "/kit/kit.js": "javascript", "/kit/icons.js": "javascript", "/sol.js": "javascript"} {
 		rec := get(p)
 		if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Type"), ct) {
@@ -36,7 +36,7 @@ func TestUIAndAssetsAreServed(t *testing.T) {
 
 func TestUIEscapesEverythingAndUsesOnlyKitAndSolJS(t *testing.T) {
 	fetches := 0
-	for _, f := range []string{"ui/app.js", "ui/viewer.js", "ui/send.js", "ui/trash.js", "ui/select.js", "ui/offload.js"} {
+	for _, f := range []string{"ui/app.js", "ui/viewer.js", "ui/send.js", "ui/trash.js", "ui/select.js", "ui/sort.js", "ui/offload.js"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestUIEscapesEverythingAndUsesOnlyKitAndSolJS(t *testing.T) {
 			}
 		}
 		for _, line := range strings.Split(s, "\n") {
-			if strings.HasPrefix(line, "import ") && !strings.Contains(line, "'/sol.js'") && !strings.Contains(line, "'/kit/kit.js'") && !strings.Contains(line, "'./viewer.js'") && !strings.Contains(line, "'./send.js'") && !strings.Contains(line, "'./trash.js'") && !strings.Contains(line, "'./select.js'") && !strings.Contains(line, "'./offload.js'") {
+			if strings.HasPrefix(line, "import ") && !strings.Contains(line, "'/sol.js'") && !strings.Contains(line, "'/kit/kit.js'") && !strings.Contains(line, "'./viewer.js'") && !strings.Contains(line, "'./send.js'") && !strings.Contains(line, "'./trash.js'") && !strings.Contains(line, "'./select.js'") && !strings.Contains(line, "'./sort.js'") && !strings.Contains(line, "'./offload.js'") {
 				t.Errorf("%s: unexpected import: %s", f, line)
 			}
 		}

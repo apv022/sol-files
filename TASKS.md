@@ -1,5 +1,7 @@
 # TASKS.md
 
+Files remembers the local sort order for folders and search in list and grid views. Folders stay first. Missing file metadata sorts last.
+
 Linux CI 49226101005 missed initial appearance. Arm the watcher before the initial walk and consume Home theme events on all platforms. Regression disables watching and periodic scans to prove event delivery. make check and 50 race runs of the event regression passed. Paired daemon regression passed 50 race runs each at default and GOMAXPROCS=2.
 
 Beta 9 syncs only .sol/appearance.json beside existing theme files. Device-local theme-settings.json stays excluded. TestThemeFilesSync and paired daemon TestPortableAppearance cover the boundary.

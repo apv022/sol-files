@@ -8,6 +8,7 @@ import { openViewer, openViewerNow, viewKind, fmtSize } from './viewer.js';
 import { sendable, sendWhat, statusLabel, orderPeople, personLabel, pendingIn, recentOut, suggestedFolders } from './send.js';
 import { trashWhere, trashWhat, trashWho, goneIn, trashSummary, expiryDelay, hasVersions, versionWho } from './trash.js';
 import { offloadable, bringable, deviceNote, choosable, firstDevice, active, progress, jobTitle, jobNote, leftAlone, jobsToShow } from './offload.js';
+import { ordered, sorts } from './sort.js';
 import { bindSelection, menuTargets, settle, focusRow } from './select.js';
 
 const $main = document.getElementById('main');
@@ -23,6 +24,7 @@ const store = {
 const state = {
   route: { kind: 'dir', path: '' },
   view: new URLSearchParams(location.search).get('view') || store.get('files-view', 'list'),
+  sort: store.get('files-sort', 'az'),
   entries: [],
   here: null, // the current folder (files.list "here")
   sel: new Set(),
@@ -94,7 +96,7 @@ async function load() {
   const r = state.route = parseHash();
   if (r.kind === 'dir' && state.here?.path !== r.path) {
     const c = readCache(r.path);
-    state.entries = c ? c.entries : [];
+    state.entries = c ? ordered(c.entries, state.sort) : [];
     state.here = c ? c.here : null;
     state.error = '';
     state.ready = !!c;
@@ -114,12 +116,12 @@ async function load() {
     state.status = status;
     state.conflicts = c.conflicts;
     if (r.kind === 'dir') {
-      state.entries = got.entries;
+      state.entries = ordered(got.entries, state.sort);
       state.here = got.here;
       writeCache(r.path, got.entries, got.here);
     } else if (r.kind === 'search') {
       state.query = r.q;
-      state.entries = got.results;
+      state.entries = ordered(got.results, state.sort);
       state.here = null;
     } else if (r.kind === 'trash') {
       state.trash = got;
@@ -308,6 +310,20 @@ function folderNote() {
   return html`<p class="folder-note">${h.offloaded ? plural(h.offloaded, 'file') + ' offloaded' + (h.kept ? '' : ' · New files download when opened') : h.kept ? 'Kept on this device' : 'New files download when opened'}${h.shared ? ' · Shared' : ''}${h.read_only ? ' · Read only' : ''}</p>`;
 }
 
+function sortControl() {
+  return html`<label class="sort-order">Sort by
+    <select id="files-sort">${sorts.map(([value, label]) => html`<option value="${value}" ${raw(state.sort === value ? 'selected' : '')}>${label}</option>`)}</select>
+  </label>`;
+}
+
+$main.addEventListener('change', (ev) => {
+  if (ev.target.id !== 'files-sort') return;
+  state.sort = ev.target.value;
+  store.set('files-sort', state.sort);
+  state.entries = ordered(state.entries, state.sort);
+  draw();
+});
+
 function dirView() {
   const r = state.route;
   const sel = state.selecting ? state.sel.size : 0;
@@ -320,6 +336,7 @@ function dirView() {
   return html`${state.selecting ? '' : crumbs(r.path)}
     <div class="head"><h1 class="large-title">${title}</h1></div>
     ${phoneQ.matches && !state.selecting ? html`<div class="searchrow">${searchBox()}${phonePill()}</div>` : ''}
+    ${sortControl()}
     ${folderNote()}
     ${jobCards()}
     ${r.path === 'Shared' && !state.selecting ? sendsView() : ''}
@@ -377,6 +394,7 @@ function searchView() {
   const none = html`<div slot="empty" class="empty"><sol-icon name="search"></sol-icon><h3>No match</h3><p>Nothing has a name like that.</p></div>`;
   return html`<div class="head"><h1 class="large-title">Search</h1></div>
     ${phoneQ.matches ? html`<div class="searchrow">${searchBox()}${phonePill()}</div>` : ''}
+    ${sortControl()}
     ${state.view === 'list' ? html`<sol-list class="files">${rows}${none}</sol-list>` : html`<div class="grid" role="list">${rows}</div>${state.entries.length ? '' : none}`}
     ${selBar()}`;
 }
@@ -449,6 +467,7 @@ function draw() {
   if (!state.entries.length && state.selecting) state.selecting = false;
   drawBar();
   render($main, r.kind === 'conflicts' ? conflictsView() : r.kind === 'sync' ? syncView() : r.kind === 'trash' ? trashView() : r.kind === 'search' ? searchView() : dirView());
+  if (active?.id === 'files-sort') document.getElementById('files-sort')?.focus({ preventScroll: true });
   if (hadSearch) { const s = document.getElementById('search'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
   barShown = !!$main.querySelector('.selbar');
   $main.classList.toggle('has-selbar', barShown);
